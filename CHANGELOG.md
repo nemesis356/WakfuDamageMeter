@@ -1,8 +1,10 @@
 Changelog — Wakfu Damage Meter
 
-Todas as alterações notáveis, correções de bugs e evoluções arquiteturais do Wakfu Damage Meter estão documentadas neste arquivo.
+[1.6.0.42] - 2026-11-27
 
-[1.6.0.40] - 2026-11-14 (Versão Estável Atual)
+Adicionado Suporte à Classe Beléfone (CLASS_MAP): Registo oficial do ID interno AvatarBreed 20 para a classe Beléfone com reconhecimento automático do retrato Belefone.png na pasta avatares.
+
+[1.6.0.40] - 2026-11-14 
 
 Corrigido
 
