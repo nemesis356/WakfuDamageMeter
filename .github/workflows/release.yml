@@ -1,0 +1,304 @@
+name: Release & Deploy Automático
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Apenas testar compilação/ZIP sem publicar Release nem atualizar o updater"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Compilar, Publicar Release e Atualizar Auto-Updater
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalar dependências de runtime e build
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install Pillow keyboard openpyxl pyinstaller
+
+      - name: Executar smoke tests antes do build
+        shell: pwsh
+        run: python tests/test_smoke.py
+
+      - name: Extrair e validar APP_VERSION
+        id: version
+        shell: pwsh
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          $pyCode = @'
+          import os, re, sys
+          with open("Wakfu Damage Meter.py", "r", encoding="utf-8") as f:
+              src = f.read()
+          m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', src, re.MULTILINE)
+          if not m:
+              sys.exit("ERRO: APP_VERSION não encontrado em Wakfu Damage Meter.py")
+          app_ver = m.group(1).strip()
+          tag = f"v{app_ver}"
+          ev = os.environ.get("GITHUB_EVENT_NAME", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          if ev == "push" and ref_name.startswith("v"):
+              clean_ref = ref_name.lstrip("vV")
+              if clean_ref != app_ver:
+                  sys.exit(f"ERRO: Tag ({ref_name}) difere de APP_VERSION ({app_ver}) em Wakfu Damage Meter.py!")
+              tag = ref_name
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"app_version={app_ver}\n")
+              out.write(f"tag_name={tag}\n")
+              out.write(f"zip_name=Wakfu_Damage_Meter_v{app_ver}.zip\n")
+          print(f"APP_VERSION={app_ver} | TAG={tag}")
+          '@
+          $pyCode | python -
+
+      - name: Compilar executável com PyInstaller (equivalente ao forja.bat)
+        shell: pwsh
+        run: |
+          if (Test-Path "dist") { Remove-Item -Recurse -Force "dist" }
+          if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --paths "." `
+            --hidden-import modo_monoconta `
+            --hidden-import PIL.ImageFilter `
+            --hidden-import PIL.ImageFont `
+            --collect-submodules openpyxl `
+            --add-data "icone.ico;." `
+            --icon="icone.ico" `
+            "Wakfu Damage Meter.py"
+
+      - name: Montar pacote final e compactar ZIP
+        shell: pwsh
+        env:
+          ZIP_NAME: ${{ steps.version.outputs.zip_name }}
+        run: |
+          $target = "dist\Wakfu Damage Meter"
+          Copy-Item -Path "avatares" -Destination "$target\avatares" -Recurse -Force
+          Copy-Item -Path "icones_magias" -Destination "$target\icones_magias" -Recurse -Force
+          Copy-Item -Path "skill_icons.json" -Destination "$target\skill_icons.json" -Force
+          Copy-Item -Path "icone.ico" -Destination "$target\icone.ico" -Force
+
+          $zipPath = "dist\$env:ZIP_NAME"
+          Compress-Archive -Path $target -DestinationPath $zipPath -Force
+          Write-Host "ZIP gerado: $zipPath"
+
+      - name: Validar integridade do ZIP (estrutura para atualizador_ninja.bat)
+        shell: pwsh
+        env:
+          ZIP_NAME: ${{ steps.version.outputs.zip_name }}
+        run: |
+          $pyCheck = @'
+          import os, zipfile
+          zip_path = os.path.join("dist", os.environ["ZIP_NAME"])
+          assert os.path.isfile(zip_path), f"ZIP ausente: {zip_path}"
+          with zipfile.ZipFile(zip_path, "r") as zf:
+              names = set(zf.namelist())
+          required = [
+              "Wakfu Damage Meter/Wakfu Damage Meter.exe",
+              "Wakfu Damage Meter/skill_icons.json",
+              "Wakfu Damage Meter/icone.ico",
+          ]
+          for r in required:
+              assert r in names, f"Arquivo obrigatório ausente no ZIP: {r}"
+          avatars = [n for n in names if n.startswith("Wakfu Damage Meter/avatares/") and n.lower().endswith(".png")]
+          icons = [n for n in names if n.startswith("Wakfu Damage Meter/icones_magias/") and n.lower().endswith(".png")]
+          assert len(avatars) >= 19, f"Esperado >= 19 avatares no ZIP, encontrado {len(avatars)}"
+          assert len(icons) >= 900, f"Esperado >= 900 ícones no ZIP, encontrado {len(icons)}"
+          print(f"[PASS] ZIP validado: {zip_path} ({len(avatars)} avatares, {len(icons)} ícones)")
+          '@
+          $pyCheck | python -
+
+      - name: Extrair notas da versão do CHANGELOG.md
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+        run: |
+          $pyNotes = @'
+          import os, re
+          ver = os.environ["APP_VERSION"]
+          notes = f"## Wakfu Damage Meter v{ver}\n\nNova versão compilada e publicada automaticamente."
+          if os.path.isfile("CHANGELOG.md"):
+              with open("CHANGELOG.md", "r", encoding="utf-8") as f:
+                  text = f.read()
+              pattern = rf"(?ms)^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)"
+              m = re.search(pattern, text)
+              if m and m.group(1).strip():
+                  body = m.group(1).strip().rstrip("-").strip()
+                  notes = f"## Novidades da v{ver}\n\n{body}\n"
+          with open("release_notes.md", "w", encoding="utf-8") as out:
+              out.write(notes)
+          print(notes)
+          '@
+          $pyNotes | python -
+
+      - name: Anexar artefato de build (em modo dry_run)
+        if: ${{ inputs.dry_run == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.zip_name }}
+          path: dist/${{ steps.version.outputs.zip_name }}
+          retention-days: 7
+
+      - name: Publicar GitHub Release e capturar URL direta do ZIP
+        id: release
+        if: ${{ inputs.dry_run != true }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.version.outputs.tag_name }}
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          ZIP_NAME: ${{ steps.version.outputs.zip_name }}
+        run: |
+          $zipPath = "dist\$env:ZIP_NAME"
+          $exists = $false
+          try {
+              gh release view $env:TAG_NAME --json tagName > $null 2>&1
+              if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch { $exists = $false }
+
+          if ($exists) {
+              gh release upload $env:TAG_NAME $zipPath --clobber
+              gh release edit $env:TAG_NAME --title "Wakfu Damage Meter v$env:APP_VERSION" --notes-file release_notes.md --draft=false
+          } else {
+              gh release create $env:TAG_NAME $zipPath --title "Wakfu Damage Meter v$env:APP_VERSION" --notes-file release_notes.md --latest
+          }
+
+          $relJson = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:TAG_NAME" | ConvertFrom-Json
+          $asset = $relJson.assets | Where-Object { $_.name -eq $env:ZIP_NAME } | Select-Object -First 1
+          if (-not $asset -or -not $asset.browser_download_url) {
+              throw "ERRO: Não foi possível obter a URL de download do asset $env:ZIP_NAME na Release $env:TAG_NAME."
+          }
+
+          "release_url=$($relJson.html_url)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "download_url=$($asset.browser_download_url)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release publicada: $($relJson.html_url)"
+          Write-Host "Download URL: $($asset.browser_download_url)"
+
+      - name: Atualizar versao.txt no repositório wakfu-overlay-updater
+        id: updater
+        if: ${{ inputs.dry_run != true }}
+        shell: pwsh
+        env:
+          UPDATER_REPO_TOKEN: ${{ secrets.UPDATER_REPO_TOKEN }}
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          DOWNLOAD_URL: ${{ steps.release.outputs.download_url }}
+          UPDATER_REPO: "nemesis356/wakfu-overlay-updater"
+          UPDATER_FILE: "versao.txt"
+          UPDATER_BRANCH: "main"
+        run: |
+          $pyUpdate = @'
+          import base64, json, os, urllib.error, urllib.request
+
+          token = (os.environ.get("UPDATER_REPO_TOKEN") or "").strip()
+          ver = os.environ["APP_VERSION"].strip()
+          dl_url = os.environ["DOWNLOAD_URL"].strip()
+          repo = os.environ["UPDATER_REPO"]
+          fpath = os.environ["UPDATER_FILE"]
+          branch = os.environ["UPDATER_BRANCH"]
+
+          payload_json = json.dumps({"version": ver, "download_url": dl_url}, indent=2, ensure_ascii=False) + "\n"
+
+          if not token:
+              print("::warning::Secret UPDATER_REPO_TOKEN não configurado. Pulando atualização automática do wakfu-overlay-updater.")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("updated=skipped\n")
+              raise SystemExit(0)
+
+          api_url = f"https://api.github.com/repos/{repo}/contents/{fpath}"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "WakfuDamageMeter-ReleaseAction",
+              "Content-Type": "application/json",
+          }
+
+          sha = None
+          try:
+              req_get = urllib.request.Request(f"{api_url}?ref={branch}", headers=headers, method="GET")
+              with urllib.request.urlopen(req_get, timeout=15) as resp:
+                  cur = json.loads(resp.read().decode("utf-8"))
+                  sha = cur.get("sha")
+          except urllib.error.HTTPError as e:
+              if e.code != 404:
+                  raise
+
+          body = {
+              "message": f"Release v{ver} (auto-deploy)",
+              "content": base64.b64encode(payload_json.encode("utf-8")).decode("ascii"),
+              "branch": branch,
+          }
+          if sha:
+              body["sha"] = sha
+
+          req_put = urllib.request.Request(
+              api_url,
+              data=json.dumps(body).encode("utf-8"),
+              headers=headers,
+              method="PUT",
+          )
+          with urllib.request.urlopen(req_put, timeout=20) as resp:
+              res = json.loads(resp.read().decode("utf-8"))
+              commit_sha = (res.get("commit") or {}).get("sha", "")[:7]
+              print(f"versao.txt atualizado em {repo} ({branch}) — commit {commit_sha}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("updated=true\n")
+          '@
+          $pyUpdate | python -
+
+      - name: Resumo do Deploy
+        shell: pwsh
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          TAG_NAME: ${{ steps.version.outputs.tag_name }}
+          RELEASE_URL: ${{ steps.release.outputs.release_url }}
+          DOWNLOAD_URL: ${{ steps.release.outputs.download_url }}
+          UPDATER_STATUS: ${{ steps.updater.outputs.updated }}
+        run: |
+          $lines = @(
+              "## Deploy Wakfu Damage Meter v$env:APP_VERSION",
+              "",
+              "- **Tag:** ``$env:TAG_NAME``",
+              "- **Modo Dry Run:** ``$env:DRY_RUN``"
+          )
+          if ($env:DRY_RUN -ne "true") {
+              $lines += "- **GitHub Release:** $env:RELEASE_URL"
+              $lines += "- **Download URL (.zip):** $env:DOWNLOAD_URL"
+              if ($env:UPDATER_STATUS -eq "true") {
+                  $lines += "- **Auto-Updater (`wakfu-overlay-updater/versao.txt`):** Atualizado automaticamente!"
+              } else {
+                  $lines += "- **Auto-Updater (`wakfu-overlay-updater/versao.txt`):** Pendente (configure o Secret ``UPDATER_REPO_TOKEN`` nas Settings do repositório)."
+                  $lines += ""
+                  $lines += '```json'
+                  $lines += '{'
+                  $lines += "  `"version`": `"$env:APP_VERSION`","
+                  $lines += "  `"download_url`": `"$env:DOWNLOAD_URL`""
+                  $lines += '}'
+                  $lines += '```'
+              }
+          }
+          $lines -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8

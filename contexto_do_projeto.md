@@ -50,7 +50,8 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 | `historico_danos.json` | Banco local das últimas 30 lutas por faixa de nível para geração do Excel. |
 | `Wakfu_Historico_De_Danos.xlsx` | Planilha gerada automaticamente com tabelas e gráficos. |
 | `requirements.txt` | Dependências Python: `Pillow`, `keyboard`, `openpyxl` (e `pyinstaller` para build). |
-| `README.md` / `CHANGELOG.md` / `docs/` | Documentação do repositório GitHub (`PRD.md`, `ADRs/`). |
+| `README.md` / `CHANGELOG.md` / `docs/` | Documentação do repositório GitHub (`PRD.md`, `ADRs/`, `GITFLOW_E_DEPLOY.md`). |
+| `.github/workflows/` + `tests/` | CI automático (`ci.yml` + `tests/test_smoke.py`) e Deploy Automático (`release.yml`: compila no Windows, publica GitHub Release e atualiza `wakfu-overlay-updater/versao.txt` via Secret `UPDATER_REPO_TOKEN`). |
 
 ---
 
