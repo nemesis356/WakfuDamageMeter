@@ -11,3 +11,7 @@ Criação dos dicionários de barreira (`ROUBLARD_BOMBS`, `SRAM_DOUBLES`, `ZOBAL
 
 ## Consequência
 A contabilidade de DPS tornou-se cirúrgica e limpa. Personagens complexos como o Zobal agora mantêm seu card ativo e intacto na interface, mesmo quando o motor do jogo gera entidades controladas por IA com o mesmo nick do jogador.
+
+## Atualização (v1.6.0.47)
+* Em combates por ondas (Fendas Dimensionais), o servidor insere novos monstros via `[_FL_]` (`isControlledByAI=true`) imediatamente após a morte da onda anterior, ainda dentro do turno ativo do jogador.
+* O reconhecimento automático via `[_FL_]` sem linha `Invoca` foi restrito a clones de classe (`breed in CLASS_MAP` igual à classe do conjurador ativo), delegando todas as demais invocações de jogadores exclusivamente ao evento `SUMMON_RE` (`Invoca ...`) e aos dicionários dedicados (`ROUBLARD_BOMBS`, `SRAM_DOUBLES`, `ZOBAL_CLONES`).

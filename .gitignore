@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build / Empacotamento (PyInstaller)
+build/
+dist/
+
+# Assets brutos de origem (não usados em runtime)
+Assets/
+
+# Arquivos locais / pessoais gerados em runtime
+wakfu_damage_meter_config.json
+historico_danos.json
+Wakfu_Historico_De_Danos.xlsx
+~temp_*
+atualizador_ninja.bat

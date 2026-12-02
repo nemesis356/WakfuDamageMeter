@@ -1,13 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_submodules
 
-hiddenimports = []
+hiddenimports = ['modo_monoconta', 'PIL.ImageFilter', 'PIL.ImageFont']
 hiddenimports += collect_submodules('openpyxl')
 
 
 a = Analysis(
     ['Wakfu Damage Meter.py'],
-    pathex=[],
+    pathex=['.'],
     binaries=[],
     datas=[('icone.ico', '.')],
     hiddenimports=hiddenimports,

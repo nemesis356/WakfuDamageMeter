@@ -1,0 +1,5 @@
+Pasta de Ícones de Magias (Wakfu 1.94 - Modo Monoconta)
+=======================================================
+- sp_*.png : Ícones extraídos de spells (19 classes jogáveis, inatos ativos de barra, comuns, invocações, bombas, armadilhas, balizas e companheiros).
+- st_*.png : Ícones extraídos de states e convertidos de TGA para PNG (dano indireto, venenos, Flamejante, Conflagração, Hemorragia e Sublimações como Contra-Ataque).
+- O mapeamento PT-BR completo fica em 'skill_icons.json' na pasta principal, incluindo '_class_overrides' para desempatar todos os feitiços com nome igual entre classes (Barril, Emboscada, Entalhe, Execução, Perseguição, Pulsação e Rajada).
