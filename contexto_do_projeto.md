@@ -125,8 +125,5 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 * **Testes automatizados aprovados:** Verificação de sintaxe, `FightState` (`active_turn_actor_seq`, buffs 0-dano, invocações/clones, imunidade a DoTs fora de turno e inimigos), `MonoAccountOverlay` (manual estrito, lista vazia, fluxo multi-herói com histórico preservado e recordes individuais), renderização RGBA sem sobreposição em 720p/1080p/1440p/4K, menus de contexto e integração ao vivo com a janela de Configurações.
 
 ### Pendências Imediatas (Ação do Desenvolvedor)
-1. **Testar em combate real no Wakfu** (1 conta solo com `AUTO` desligado + 3 Heróis em grupo com `AUTO` ligado).
-2. **Compilar a `v1.7.1.0` com o `forja.bat`**, publicar `dist\Wakfu Damage Meter_v1.7.1.0.zip` na Release do GitHub e atualizar o `versao.txt` em `wakfu-overlay-updater`.
-
-### Melhorias Futuras (Opcional)
-* Higiene de repositório em ciclo futuro: atualizar `README.md` (documentando Modo Foco / Heróis), `requirements.txt` (`Pillow`, `keyboard`, `openpyxl`, `pyinstaller`) e avaliar remoção do script legado `build.py`.
+* **Nenhuma pendência técnica aberta:** `v1.7.1.0` publicada na GitHub Release com `Wakfu_Damage_Meter_v1.7.1.0.zip` validado (`HTTP 200`), `wakfu-overlay-updater/versao.txt` atualizado automaticamente pelo GitHub Actions e repositório higienizado (`README.md`, `requirements.txt`, remoção do legado `build.py`).
+* Próximo passo opcional: testar em combate real no Wakfu (solo com `AUTO` desligado + Heróis com `AUTO` ligado) e validar o fluxo de auto-update da `v1.7.0.0` → `v1.7.1.0`.

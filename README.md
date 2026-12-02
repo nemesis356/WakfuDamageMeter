@@ -15,9 +15,10 @@ A ferramenta opera de maneira 100% passiva através da leitura dos arquivos de r
 
 ## Funcionalidades Principais
 
-* **Dois Modos de Exibição (Padrão e Monoconta):**
+* **Dois Modos de Exibição (Padrão e Modo Foco):**
   * **Modo Padrão (Equipe):** Acompanhamento instantâneo de **Dano Causado**, **Cura** realizada e **Armadura** concedida para até 6 aliados simultâneos, com reconhecimento automático das classes, retratos e destaque visual para o MVP da categoria ativa.
-  * **Modo Monoconta:** Overlay independente com transparência real por pixel no Windows e escala responsiva automática (720p a 4K). Exibe o dano acumulado com delta flutuante, resumo **Em 1 alvo · N alvos**, sistema de **Recorde a Bater** individual salvo localmente com barra de progresso, e os cards dos **até 3 últimos turnos** com ícones em linha única, contagem de usos (`xN`) e dano compacto por habilidade. Fora de combate, os cards se ocultam automaticamente deixando apenas o cabeçalho com fade suave.
+  * **Modo Foco (Solo / Heróis):** Overlay independente com transparência real por pixel no Windows e escala responsiva automática (720p a 4K). Exibe o dano acumulado com delta flutuante, resumo **Em 1 alvo · N alvos**, sistema de **Recorde a Bater** individual salvo localmente com barra de progresso, e os cards dos **até 3 últimos turnos** com ícones em linha única, contagem de usos (`xN`) e dano compacto por habilidade. Fora de combate, os cards se ocultam automaticamente deixando apenas o cabeçalho com fade suave.
+  * **Troca Automática por Turno (Heróis):** Opção ligável/desligável dentro do **Modo Foco** para quem joga com Heróis ou multiconta. Alterna automaticamente o painel na primeira ação direta de qualquer personagem marcado no filtro de **Heróis Monitorados** (ignorando inimigos, DoTs fora de turno e jogadores aleatórios em grupos de 6), preservando o histórico de turnos e o recorde individual de cada Herói durante toda a luta — com selo discreto `AUTO` e suporte a inspeção manual temporária.
 * **Pacote Oficial de Ícones (Wakfu 1.94 PT-BR):** 960 ícones em PNG cobrindo todas as 19 classes jogáveis, feitiços inatos, invocações, bombas, armadilhas, estados de dano indireto e sublimações, com suporte a desambiguação por classe (`_class_overrides`).
 * **Tratamento Preciso de Mecânicas de Combate:** Atribuição inteligente de invocações e clones (Bombas do Ladino, Dublê do Sram, Clones do Zobal), danos indiretos (como Conflagração e Flamejante), sublimações reflexivas (Contra-Ataque, Casco, Represália e Espinhos) e ataques com arma diretamente ao personagem correto, unificando linhas extras de dano (Armadura, Colisão, Ricochete) no feitiço principal e ignorando fogo amigo.
 * **Análise Detalhada por Turno (Modo Padrão):** Painel expansível com o histórico turno a turno de cada combatente, apresentando média por turno, valor total acumulado e proporção percentual de desempenho.
@@ -41,7 +42,7 @@ A ferramenta opera de maneira 100% passiva através da leitura dos arquivos de r
 
 1. Baixe a versão mais recente na seção **Releases** deste repositório.
 2. Extraia o conteúdo do arquivo `.zip` em uma pasta de sua preferência.
-3. Execute o arquivo `Wakfu Damage Meter.exe`. O aplicativo ficará acessível pelo ícone na **bandeja do sistema** (ao lado do relógio) — clique com o botão direito no ícone da bandeja ou no overlay para abrir as **Configurações**, alternar entre **Modo Padrão** e **Modo Monoconta** ou escolher o personagem monitorado.
+3. Execute o arquivo `Wakfu Damage Meter.exe`. O aplicativo ficará acessível pelo ícone na **bandeja do sistema** (ao lado do relógio) — clique com o botão direito no ícone da bandeja ou no overlay para abrir as **Configurações**, alternar entre **Modo Padrão** e **Modo Foco**, escolher o personagem monitorado ou ativar a **Troca Automática (Heróis)**.
 4. Caso o seu jogo não esteja instalado no diretório padrão do Ankama Launcher (`%APPDATA%\zaap\gamesLogs\wakfu\logs`), abra as Configurações do aplicativo e selecione a pasta onde se encontra o arquivo `wakfu.log`.
 
 ---
@@ -49,12 +50,14 @@ A ferramenta opera de maneira 100% passiva através da leitura dos arquivos de r
 ## Estrutura do Projeto
 
 * `Wakfu Damage Meter.py` — Código-fonte principal contendo o Modo Padrão, bandeja do sistema, exportação Excel, atualizador integrado e o motor de leitura de combate (`FightState`).
-* `modo_monoconta.py` — Módulo visual isolado do Modo Monoconta (renderização RGBA via Win32, escala responsiva, cards por turno e sistema de recordes).
+* `modo_monoconta.py` — Módulo visual isolado do **Modo Foco (Solo / Heróis)** (renderização RGBA via Win32, escala responsiva, cards por turno, troca automática de Heróis e sistema de recordes).
 * `skill_icons.json` — Mapeamento em PT-BR das habilidades, estados, invocações e sublimações para os ícones locais (incluindo overrides por classe).
-* `icones_magias/` — Diretório com os 960 ícones das habilidades do Wakfu utilizados no Modo Monoconta.
+* `icones_magias/` — Diretório com os 960 ícones das habilidades do Wakfu utilizados no Modo Foco.
 * `avatares/` — Diretório com os retratos das classes utilizados na interface do Modo Padrão.
-* `docs/` — Documentação técnica do projeto, incluindo o Documento de Requisitos de Produto (`PRD.md`) e os Registros de Decisão de Arquitetura (`ADRs/`).
-* `requirements.txt` — Lista de bibliotecas Python necessárias para execução e compilação (`Pillow`, `keyboard`, `openpyxl`).
+* `forja.bat` — Script local de compilação e empacotamento (`.exe` + `.zip`) via PyInstaller.
+* `tests/` e `.github/workflows/` — Suíte de smoke tests e pipelines de CI e Release/Deploy automático no GitHub Actions.
+* `docs/` — Documentação técnica do projeto, incluindo o Documento de Requisitos de Produto (`PRD.md`), Registros de Decisão de Arquitetura (`ADRs/`) e o guia de GitFlow/Deploy (`GITFLOW_E_DEPLOY.md`).
+* `requirements.txt` — Lista de bibliotecas Python necessárias para execução e compilação (`Pillow`, `keyboard`, `openpyxl`, `pyinstaller`).
 
 ---
 

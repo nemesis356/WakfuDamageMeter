@@ -1,9 +1,11 @@
-# Gráficos e Interface
-matplotlib>=3.7.0
-
-# Bandeja do Sistema (Tray Icon)
-pystray>=0.19.0
+# Interface e Renderização RGBA (Modo Padrão e Modo Foco)
 Pillow>=10.0.0
 
-# Ferramenta de Compilação (Opcional, usado no build.py)
+# Fallback de Atalho Global (Click-Through)
+keyboard>=0.13.5
+
+# Exportação de Relatórios e Gráficos Excel (.xlsx)
+openpyxl>=3.1.0
+
+# Ferramenta de Compilação (Opcional, usada no forja.bat e GitHub Actions)
 pyinstaller>=6.0.0
