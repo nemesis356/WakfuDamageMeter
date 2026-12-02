@@ -86,6 +86,7 @@ jobs:
           if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
           python -m PyInstaller --noconfirm --clean --onedir --windowed --paths "." `
             --hidden-import modo_monoconta `
+            --hidden-import janela_configuracoes `
             --hidden-import PIL.ImageFilter `
             --hidden-import PIL.ImageFont `
             --collect-submodules openpyxl `

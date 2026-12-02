@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v1.7.1.1`)
+# Dossiê Técnico — Wakfu Damage Meter (`v1.7.2.0`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v1.7.1.1`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v1.7.2.0`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -39,13 +39,14 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState`, `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão, Configurações, Excel, Auto-Updater e orquestração do Modo Foco). `APP_VERSION = "1.7.1.1"`. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState`, `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão, Excel, Auto-Updater e orquestração do Modo Foco e Configurações). `APP_VERSION = "1.7.2.0"`. |
 | `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager`, `_FontCache` e `MonoAccountOverlay`. **Zero** lógica de leitura de log ou parsing. |
+| `janela_configuracoes.py` | Módulo isolado da janela de Configurações Minimalista Clean (`884×650`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, layout em 2 colunas sem caixas aninhadas, controle segmentado, switches em pílula, slider dourado, chips de Heróis, listas recuadas com scrollbar discreta e captura interativa de atalho). |
 | `skill_icons.json` | Mapeamento oficial Wakfu 1.94 PT-BR (~1.350+ chaves + 14 regras em `_class_overrides`) ligando nomes de magias, inatos, invocações, bombas, armadilhas, estados indiretos e sublimações aos PNGs em `icones_magias/`. |
 | `icones_magias/` | Pasta com **960 PNGs** oficiais (`890` `sp_*.png` + `70` `st_*.png`) + `LEIA-ME.txt`. |
 | `avatares/` | Retratos das 19 classes (e retratos customizados por nome de personagem) usados no Modo Padrão. |
 | `icone.ico` | Ícone do executável, das janelas e da Bandeja do Sistema. |
-| `forja.bat` | Script de build com PyInstaller (`--onedir --windowed`). Limpa versões antigas em `dist/`, compila com `--paths "." --hidden-import modo_monoconta --hidden-import PIL.ImageFilter --hidden-import PIL.ImageFont --collect-submodules openpyxl`, copia `avatares/`, `icones_magias/`, `skill_icons.json` e `icone.ico` para `dist\Wakfu Damage Meter\` e gera `dist\Wakfu Damage Meter_v<APP_VERSION>.zip`. |
+| `forja.bat` | Script de build com PyInstaller (`--onedir --windowed`). Limpa versões antigas em `dist/`, compila com `--paths "." --hidden-import modo_monoconta --hidden-import janela_configuracoes --hidden-import PIL.ImageFilter --hidden-import PIL.ImageFont --collect-submodules openpyxl`, copia `avatares/`, `icones_magias/`, `skill_icons.json` e `icone.ico` para `dist\Wakfu Damage Meter\` e gera `dist\Wakfu Damage Meter_v<APP_VERSION>.zip`. |
 | `wakfu_damage_meter_config.json` | Configurações persistidas em runtime (`schema_version: 4`, `display_mode`, `mono_target_char`, `mono_auto_switch`, `mono_hero_chars`, `mono_x/y`, `mono_records`, `included_characters`, `roster`, `excel_*`, `opacity_percent`, `log_path`, `hotkey`, `last_level`, `known_classes`, `known_ai`). |
 | `historico_danos.json` | Banco local das últimas 30 lutas por faixa de nível para geração do Excel. |
 | `Wakfu_Historico_De_Danos.xlsx` | Planilha gerada automaticamente com tabelas e gráficos. |
@@ -68,7 +69,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
   * **`Y`:** Implementação de novas funcionalidades de alta relevância (ex.: Modo Foco).
   * **`Z`:** Implementação menor que o usuário consegue ver ou sentir usando o app, ou quando `W` ultrapassar `99`.
   * **`W`:** Qualquer correção de bugs (vai de `0` até `99`).
-* **Nome fixo do script principal:** Entregar SEMPRE como `Wakfu Damage Meter.py` (nunca `Wakfu_Damage_Meter_v1.x.x.py`). A versão fica apenas em `APP_VERSION`, no mutex (`WakfuDamageMeter_Mutex_1_7_1_1`) e no nome do `.zip`.
+* **Nome fixo do script principal:** Entregar SEMPRE como `Wakfu Damage Meter.py` (nunca `Wakfu_Damage_Meter_v1.x.x.py`). A versão fica apenas em `APP_VERSION`, no mutex (`WakfuDamageMeter_Mutex_1_7_2_0`) e no nome do `.zip`.
 * **Estrutura do `.zip` da release:** O `atualizador_ninja.bat` espera `Wakfu Damage Meter\*` na raiz do `.zip` (exatamente o que o `forja.bat` gera ao compactar `dist\Wakfu Damage Meter`).
 
 ### Arquitetura e UI
@@ -126,8 +127,9 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 ## 5. Pendências Atuais e Exatamente Onde Paramamos
 
 ### Estado Atual
-* **Versão pronta em `develop`:** `v1.7.1.1` — pacote de correções de bugs no `FightState` (`BUG-001` deduplicação multi-client, `BUG-002` `Hemofilia` do Sram + dano pós-turno/`Glifo Hidrólise` do Beléfone, `BUG-003` `version` em `received` e `BUG-004` proteção de inimigos como `Rolha de Poço` em `SUMMON_RE`), com testes de regressão adicionados em `tests/test_smoke.py`.
-* **Produção atual publicada (`main` / Release):** `v1.7.1.0` (aguardando validação do log do calabouço dos macacos ou comando `"cria uma release nova"` para subir `v1.7.1.1`).
+* **Versão em produção publicada (`main` e GitHub Release):** `v1.7.1.1`.
+* **Versão pronta em `develop`:** `v1.7.2.0` — Redesign completo da janela de Configurações em `janela_configuracoes.py` (Minimalista Clean, 2 colunas, 4 cantos arredondados, controle segmentado, switches modernos, slider dourado, chips de Heróis e captura interativa de atalho), validado com 6/6 testes em `tests/test_smoke.py` e captura visual real em Windows.
+* **Deploy e Auto-Updater 100% automatizados:** GitHub Actions (`ci.yml` + `release.yml`) e Secret `UPDATER_REPO_TOKEN` ativos (atualizado `--hidden-import janela_configuracoes` em `forja.bat` e `release.yml`).
 
 ### Pendências Imediatas (Ação do Desenvolvedor)
-* Dar **Push origin** na branch `develop` (para rodar o CI na `v1.7.1.1`) e, quando testar o calabouço dos macacos (ou decidir publicar agora), mandar **"cria uma release nova"** para gerar a Release `v1.7.1.1`.
+* Testar a nova janela de Configurações ao vivo e, quando aprovado, publicar `v1.7.2.0` via GitFlow (`develop` → `main` + tag `v1.7.2.0`).

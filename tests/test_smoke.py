@@ -21,6 +21,7 @@ sys.path.insert(0, REPO_DIR)
 def test_syntax():
     py_compile.compile(os.path.join(REPO_DIR, "Wakfu Damage Meter.py"), doraise=True)
     py_compile.compile(os.path.join(REPO_DIR, "modo_monoconta.py"), doraise=True)
+    py_compile.compile(os.path.join(REPO_DIR, "janela_configuracoes.py"), doraise=True)
     print("[PASS] 1. Sintaxe Python OK")
 
 
@@ -292,6 +293,117 @@ def test_modo_foco(wdm):
         root.destroy()
 
 
+def test_janela_configuracoes():
+    import threading
+    import tkinter as tk
+    from types import SimpleNamespace
+    import janela_configuracoes as jc
+
+    # Testa normalização de captura de atalhos (sem depender de display)
+    assert jc._format_tk_key_event(SimpleNamespace(keysym="F12", state=0x0004)) == "ctrl+f12"
+    assert jc._format_tk_key_event(SimpleNamespace(keysym="k", state=0x0004 | 0x0001)) == "ctrl+shift+k"
+    assert jc._format_tk_key_event(SimpleNamespace(keysym="Control_L", state=0x0004)) is None
+    assert jc._format_tk_key_event(SimpleNamespace(keysym="Escape", state=0)) is None
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError as exc:
+        print(f"[SKIP] 6. Ambiente sem display gráfico para janela_configuracoes ({exc})")
+        return
+
+    try:
+        class _StubState:
+            def snapshot(self):
+                return {"summon_owner": {}, "is_ai_controlled": {}, "character_class": {}}
+
+        class _StubApp:
+            def __init__(self, r):
+                self.root = r
+                self.settings_window = None
+                self._last_state_hash = None
+                self._popup_menu_open = False
+                self._settings_dropdown_win = None
+                self._settings_sync_mode_fn = None
+                self._settings_sync_mono_heroes_fn = None
+                self._settings_mono_char_var = None
+                self.level_dialog_window = None
+                self.pending_fight_queue = []
+                self._history_lock = threading.Lock()
+                self.combat_history = {}
+                self.state = _StubState()
+                self.mono_overlay = object()
+                self.display_mode = "classic"
+                self.mono_target_char = "HeroA"
+                self.mono_auto_switch = True
+                self.mono_hero_chars = {"HeroA", "HeroB"}
+                self.classic_opacity_percent = 70
+                self.opacity_var = tk.IntVar(value=70)
+                self.hotkey_var = tk.StringVar(value="ctrl+f12")
+                self.log_path_var = tk.StringVar(value="C:\\Logs")
+                self.roster = {"Sombra"}
+                self.included_chars = {"Sombra"}
+                self.excel_enabled = True
+                self.excel_manual_mode = False
+                self.excel_manual_chars = {"HeroA"}
+
+            def _get_mono_selectable_chars(self):
+                return (["HeroA", "HeroB"], ["Sombra"])
+
+            def _set_display_mode(self, m):
+                self.display_mode = m
+
+            def _on_mono_target_char_changed(self, n):
+                self.mono_target_char = n
+
+            def _on_mono_auto_switch_changed(self, e):
+                self.mono_auto_switch = e
+
+            def _on_mono_hero_chars_changed(self, s):
+                self.mono_hero_chars = set(s)
+
+            def _on_opacity_change(self, v):
+                self.classic_opacity_percent = int(v)
+
+            def _update_custom_hotkey(self):
+                pass
+
+            def _choose_path(self, _tw):
+                pass
+
+            def _save_config(self):
+                pass
+
+            def _export_excel(self, silent=True):
+                pass
+
+            def _set_taskbar_visibility(self, _w, show=False):
+                pass
+
+        stub = _StubApp(root)
+        jc.open_settings_window(stub, app_version="1.7.2.0", class_map={4: "Sram"}, special_summon_names=set())
+        tw = stub.settings_window
+        assert tw is not None and tw.winfo_exists()
+        tw.update()
+        assert callable(stub._settings_sync_mode_fn)
+        assert callable(stub._settings_sync_mono_heroes_fn)
+        stub._settings_sync_mode_fn("monoconta")
+        tw.update()
+        stub._settings_sync_mode_fn("classic")
+        tw.update()
+        stub._settings_sync_mono_heroes_fn()
+        tw.update()
+        tw.destroy()
+        root.update()
+        # Garante que traces de RoundedInput foram desconectados após fechar a janela
+        stub.hotkey_var.set("alt+f10")
+        stub.log_path_var.set("C:\\Outro")
+        root.update()
+        print("[PASS] 6. Janela de Configurações (v1.7.2.0) + hooks + captura de atalho OK")
+    finally:
+        root.destroy()
+
+
 def main():
     test_syntax()
     test_assets_and_icons()
@@ -299,6 +411,7 @@ def main():
     test_version_and_mutex(wdm)
     test_fight_state(wdm)
     test_modo_foco(wdm)
+    test_janela_configuracoes()
     print("\nALL SMOKE TESTS PASSED!")
 
 

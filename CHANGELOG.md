@@ -1,6 +1,19 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.1.1`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.2.0`).
+
+## [1.7.2.0] - 2026-12-02
+
+### Alterado
+* **Redesign completo da janela de Configurações (`janela_configuracoes.py`):** Nova interface dedicada em estilo **Minimalista Clean**, janela frameless escura (`884×650`) com os **4 cantos perfeitamente arredondados** (máscara Pillow 4× supersampled + transparência nativa), barra de título escura arrastável com engrenagem e botão fechar vetoriais (sem barra branca do Windows e sem botão na barra de tarefas).
+* **Layout amplo em 2 colunas sem abas nem rolagem externa:** Todas as opções visíveis de uma vez, separadas por linhas divisórias finas (`1 px`) sem caixas aninhadas, seguindo hierarquia tipográfica limpa de 3 níveis e contraste WCAG AA.
+* **Controles modernos customizados:** Controle segmentado conectado para **Modo Padrão (Equipe)** / **Modo Foco (Solo / Heróis)**, switches modernos em pílula, slider dourado customizado de opacidade, chips clicáveis de Heróis Monitorados com adição inline (`+ Adicionar`) e listas escuras recuadas com checkboxes vetoriais e barra de rolagem discreta automática.
+
+### Adicionado
+* **Captura interativa de atalho de Click-through:** Botão **Capturar** ao lado do campo de atalho — clique e pressione diretamente a combinação no teclado (com `Esc` para cancelar e salvamento imediato), mantendo também a edição manual via texto + `Enter`.
+* **Cobertura automatizada em `tests/test_smoke.py`:** Novo teste de fumaça validando sintaxe, normalização de captura de atalho, hooks externos de sincronização de modo/Heróis e limpeza segura de traces ao fechar a janela.
+
+---
 
 ## [1.7.1.1] - 2026-12-02
 
