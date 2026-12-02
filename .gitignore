@@ -10,6 +10,9 @@ dist/
 # Assets brutos de origem (não usados em runtime)
 Assets/
 
+# Laboratório isolado de testes locais (nunca subir logs reais ou relatórios locais)
+.qa_lab/
+
 # Arquivos locais / pessoais gerados em runtime
 wakfu_damage_meter_config.json
 historico_danos.json
