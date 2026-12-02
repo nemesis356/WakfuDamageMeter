@@ -127,9 +127,8 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 ## 5. Pendências Atuais e Exatamente Onde Paramamos
 
 ### Estado Atual
-* **Versão em produção publicada (`main` e GitHub Release):** `v1.7.1.1`.
-* **Versão pronta em `develop`:** `v1.7.2.0` — Redesign completo da janela de Configurações em `janela_configuracoes.py` (Minimalista Clean, 2 colunas, 4 cantos arredondados, controle segmentado, switches modernos, slider dourado, chips de Heróis e captura interativa de atalho), validado com 6/6 testes em `tests/test_smoke.py` e captura visual real em Windows.
-* **Deploy e Auto-Updater 100% automatizados:** GitHub Actions (`ci.yml` + `release.yml`) e Secret `UPDATER_REPO_TOKEN` ativos (atualizado `--hidden-import janela_configuracoes` em `forja.bat` e `release.yml`).
+* **Versão atual (`main`, `develop` e tag `v1.7.2.0`):** `v1.7.2.0` — Redesign completo da janela de Configurações em `janela_configuracoes.py` (Minimalista Clean, 2 colunas, 4 cantos arredondados, controle segmentado, switches modernos, slider dourado, chips de Heróis e captura interativa de atalho), validado com 6/6 testes em `tests/test_smoke.py` e captura visual real em Windows.
+* **Deploy e Auto-Updater 100% automatizados:** GitHub Actions (`ci.yml` + `release.yml`) e Secret `UPDATER_REPO_TOKEN` ativos (incluindo `--hidden-import janela_configuracoes` em `forja.bat` e `release.yml`).
 
 ### Pendências Imediatas (Ação do Desenvolvedor)
-* Testar a nova janela de Configurações ao vivo e, quando aprovado, publicar `v1.7.2.0` via GitFlow (`develop` → `main` + tag `v1.7.2.0`).
+* **Nenhuma pendência aberta.** Próxima implementação planejada para a próxima versão na branch `develop`.
