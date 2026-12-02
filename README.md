@@ -16,9 +16,18 @@ A ferramenta opera de maneira 100% passiva através da leitura dos arquivos de r
 ## Funcionalidades Principais
 
 * **Dois Modos de Exibição (Padrão e Modo Foco):**
-  * **Modo Padrão (Equipe):** Acompanhamento instantâneo de **Dano Causado**, **Cura** realizada e **Armadura** concedida para até 6 aliados simultâneos, com reconhecimento automático das classes, retratos e destaque visual para o MVP da categoria ativa.
+  * **Modo Padrão (Equipe):** Acompanhamento instantâneo de **Dano Causado**, **Cura** realizada e **Armadura** concedida para até 6 aliados simultâneos, com reconhecimento automático das classes, retratos e destaque visual para o MVP da categoria ativa, além do painel expansível **Detalhes** turno a turno.
+
+    <p align="center">
+      <img src="docs/images/modo_padrao.png" alt="Modo Padrão (Equipe) — Wakfu Damage Meter" width="640">
+    </p>
+
   * **Modo Foco (Solo / Heróis):** Overlay independente com transparência real por pixel no Windows e escala responsiva automática (720p a 4K). Exibe o dano acumulado com delta flutuante, resumo **Em 1 alvo · N alvos**, sistema de **Recorde a Bater** individual salvo localmente com barra de progresso, e os cards dos **até 3 últimos turnos** com ícones em linha única, contagem de usos (`xN`) e dano compacto por habilidade. Fora de combate, os cards se ocultam automaticamente deixando apenas o cabeçalho com fade suave.
   * **Troca Automática por Turno (Heróis):** Opção ligável/desligável dentro do **Modo Foco** para quem joga com Heróis ou multiconta. Alterna automaticamente o painel na primeira ação direta de qualquer personagem marcado no filtro de **Heróis Monitorados** (ignorando inimigos, DoTs fora de turno e jogadores aleatórios em grupos de 6), preservando o histórico de turnos e o recorde individual de cada Herói durante toda a luta — com selo discreto `AUTO` e suporte a inspeção manual temporária.
+
+    <p align="center">
+      <img src="docs/images/modo_foco.png" alt="Modo Foco (Solo / Heróis) — Wakfu Damage Meter" width="460">
+    </p>
 * **Pacote Oficial de Ícones (Wakfu 1.94 PT-BR):** 960 ícones em PNG cobrindo todas as 19 classes jogáveis, feitiços inatos, invocações, bombas, armadilhas, estados de dano indireto e sublimações, com suporte a desambiguação por classe (`_class_overrides`).
 * **Tratamento Preciso de Mecânicas de Combate:** Atribuição inteligente de invocações e clones (Bombas do Ladino, Dublê do Sram, Clones do Zobal), danos indiretos (como Conflagração e Flamejante), sublimações reflexivas (Contra-Ataque, Casco, Represália e Espinhos) e ataques com arma diretamente ao personagem correto, unificando linhas extras de dano (Armadura, Colisão, Ricochete) no feitiço principal e ignorando fogo amigo.
 * **Análise Detalhada por Turno (Modo Padrão):** Painel expansível com o histórico turno a turno de cada combatente, apresentando média por turno, valor total acumulado e proporção percentual de desempenho.
