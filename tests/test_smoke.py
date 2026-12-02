@@ -118,7 +118,72 @@ def test_fight_state(wdm):
     s_end = fs.snapshot()
     assert s_end["active_turn_actor"] is None
     assert s_end["fight_ended"] is True
-    print("[PASS] 4. Motor FightState OK")
+
+    # Regressão BUG-001: Multi-client (2 clientes escrevendo no mesmo wakfu.log) NÃO dobra dano/hits
+    fs_mc = wdm.FightState()
+    fs_mc.process_line("INFO 13:20:16,581 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:16,581 - [_FL_] fightId=555 ElioA breed : 18 [101] isControlledByAI=false", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:16,581 - [_FL_] fightId=555 MobX breed : 4325 [999] isControlledByAI=true", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:16,747 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:16,748 - [_FL_] fightId=555 ElioA breed : 18 [101] isControlledByAI=false", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:16,748 - [_FL_] fightId=555 MobX breed : 4325 [999] isControlledByAI=true", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:20,100 - [Registro de Lutas] ElioA lança Surra. (Crítico)", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:20,180 - [Registro de Lutas] ElioA lança Surra. (Crítico)", suppress_callbacks=True)
+    # 2 alvos idênticos em AoE nos 2 clientes (4 linhas -> deve contar exatamente 2 hits = 14.000!)
+    fs_mc.process_line("INFO 13:20:20,400 - [Registro de Lutas] MobX: -7.000 PV (Terra)", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:20,400 - [Registro de Lutas] MobX: -7.000 PV (Terra)", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:20,490 - [Registro de Lutas] MobX: -7.000 PV (Terra)", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:20,490 - [Registro de Lutas] MobX: -7.000 PV (Terra)", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:21,000 - [Registro de Lutas] 3 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    fs_mc.process_line("INFO 13:20:21,110 - [Registro de Lutas] 2 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    s_mc = fs_mc.snapshot()
+    assert s_mc["damage"]["ElioA"][1] == 14000, f"Multi-client duplicou dano: {s_mc['damage']}"
+    assert s_mc["skill_hits"]["ElioA"][1]["Surra"] == 1, f"Multi-client duplicou hits: {s_mc['skill_hits']}"
+
+    # Regressão BUG-002: Hemofilia pós-TURN_END_RE (Sram) e Glifo Hidrólise pós-turno (Beléfone)
+    fs_post = wdm.FightState()
+    fs_post.process_line("INFO - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_post.process_line("INFO [_FL_] fightId=556 SramA breed : 4 [201] isControlledByAI=false", suppress_callbacks=True)
+    fs_post.process_line("INFO [_FL_] fightId=556 BelA breed : 20 [202] isControlledByAI=false", suppress_callbacks=True)
+    fs_post.process_line("INFO [_FL_] fightId=556 EcaA breed : 6 [203] isControlledByAI=false", suppress_callbacks=True)
+    fs_post.process_line("INFO [_FL_] fightId=556 BossP breed : 999 [901] isControlledByAI=true", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] SramA lança Golpe Enérgico.", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] BossP: Hemorragia (Nv. 30)", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] 40 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] BossP: Hemofilia (Nív. 32)", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] BossP: -197 PV (Luz) (Fogo) (Hemofilia)", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] EcaA: Invoca um Miaw Negro", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] Miaw Negro lança Lambiaw.", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] BossP: -412 PV (Luz) (Fogo) (Hemofilia)", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] BelA lança Hidrólise.", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] BelA: Coloca o Glifo Hidrólise", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] BossP: -16.000 PV (Água)", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] 55 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    fs_post.process_line("[Registro de Lutas] BossP: -12.000 PV (Água)", suppress_callbacks=True)
+    s_post = fs_post.snapshot()
+    assert s_post["damage"]["SramA"][1] == 609, f"Hemofilia perdida/roubada: {s_post['damage']}"
+    assert "Lambiaw" not in (s_post["skill_damage"].get("EcaA", {}).get(1, {})), "Hemofilia vazou como Lambiaw!"
+    assert s_post["damage"]["BelA"][1] == 28000, f"Dano pós-turno do Beléfone perdido: {s_post['damage']}"
+
+    # Regressão BUG-003: self.received incrementa version mesmo quando caster is None
+    ver_before_rec = fs_post.version
+    fs_post.process_line("[Registro de Lutas] BelA: -4.000 PV (Neutro)", suppress_callbacks=True)
+    assert fs_post.version > ver_before_rec, "received fora de turno deve incrementar version"
+
+    # Regressão BUG-004: Rolha de Poço / inimigos spawnados via 'Invoca' permanecem inimigos
+    fs_dum = wdm.FightState()
+    fs_dum.process_line("INFO - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_dum.process_line("INFO [_FL_] fightId=557 Rolha de Poço breed : 2335 [801] isControlledByAI=true", suppress_callbacks=True)
+    fs_dum.process_line("INFO [_FL_] fightId=557 BelB breed : 20 [802] isControlledByAI=false", suppress_callbacks=True)
+    fs_dum.process_line("[Registro de Lutas] BelB lança Invocação.", suppress_callbacks=True)
+    fs_dum.process_line("[Registro de Lutas] BelB: Invoca um Rolha de Poço", suppress_callbacks=True)
+    fs_dum.process_line("[Registro de Lutas] BelB lança Hidrólise.", suppress_callbacks=True)
+    fs_dum.process_line("[Registro de Lutas] Rolha de Poço: -35.000 PV (Água)", suppress_callbacks=True)
+    s_dum = fs_dum.snapshot()
+    assert s_dum["damage"]["BelB"][1] == 35000, f"Dano em Rolha de Poço descartado: {s_dum['damage']}"
+    assert "Rolha de Poço" not in s_dum["summon_owner"], "Rolha de Poço não deve entrar em summon_owner"
+
+    print("[PASS] 4. Motor FightState + regressões BUG-001..004 OK")
 
 
 def test_modo_foco(wdm):

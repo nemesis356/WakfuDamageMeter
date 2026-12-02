@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v1.7.1.0`)
+# Dossiê Técnico — Wakfu Damage Meter (`v1.7.1.1`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v1.7.1.0`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v1.7.1.1`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -39,7 +39,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState`, `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão, Configurações, Excel, Auto-Updater e orquestração do Modo Foco). `APP_VERSION = "1.7.1.0"`. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState`, `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão, Configurações, Excel, Auto-Updater e orquestração do Modo Foco). `APP_VERSION = "1.7.1.1"`. |
 | `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager`, `_FontCache` e `MonoAccountOverlay`. **Zero** lógica de leitura de log ou parsing. |
 | `skill_icons.json` | Mapeamento oficial Wakfu 1.94 PT-BR (~1.350+ chaves + 14 regras em `_class_overrides`) ligando nomes de magias, inatos, invocações, bombas, armadilhas, estados indiretos e sublimações aos PNGs em `icones_magias/`. |
 | `icones_magias/` | Pasta com **960 PNGs** oficiais (`890` `sp_*.png` + `70` `st_*.png`) + `LEIA-ME.txt`. |
@@ -62,8 +62,13 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 * **Idioma:** Motor calibrado exclusivamente para logs em **PT-BR**.
 * **Distribuição:** Exclusivamente via **GitHub Releases** (o projeto **não** usa mais itch.io).
 
-### Nomenclatura e Empacotamento
-* **Nome fixo do script principal:** Entregar SEMPRE como `Wakfu Damage Meter.py` (nunca `Wakfu_Damage_Meter_v1.x.x.py`). A versão fica apenas em `APP_VERSION`, no mutex (`WakfuDamageMeter_Mutex_1_7_1_0`) e no nome do `.zip`.
+### Nomenclatura, Versionamento (`vX.Y.Z.W`) e Empacotamento
+* **Política oficial de versionamento (`vX.Y.Z.W`):**
+  * **`X`:** Grande progresso / mudança estrutural completa no projeto, ou quando `Y` ultrapassar `9`.
+  * **`Y`:** Implementação de novas funcionalidades de alta relevância (ex.: Modo Foco).
+  * **`Z`:** Implementação menor que o usuário consegue ver ou sentir usando o app, ou quando `W` ultrapassar `99`.
+  * **`W`:** Qualquer correção de bugs (vai de `0` até `99`).
+* **Nome fixo do script principal:** Entregar SEMPRE como `Wakfu Damage Meter.py` (nunca `Wakfu_Damage_Meter_v1.x.x.py`). A versão fica apenas em `APP_VERSION`, no mutex (`WakfuDamageMeter_Mutex_1_7_1_1`) e no nome do `.zip`.
 * **Estrutura do `.zip` da release:** O `atualizador_ninja.bat` espera `Wakfu Damage Meter\*` na raiz do `.zip` (exatamente o que o `forja.bat` gera ao compactar `dist\Wakfu Damage Meter`).
 
 ### Arquitetura e UI
@@ -121,9 +126,8 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 ## 5. Pendências Atuais e Exatamente Onde Paramamos
 
 ### Estado Atual
-* **Versão pronta no código-fonte:** `v1.7.1.0` — **Modo Foco (Solo / Heróis)** com Troca Automática por Turno (Heróis), filtro dedicado `mono_hero_chars`, selo `AUTO`, recordes individuais por Herói, inspeção manual temporária e janela de Configurações rolável.
-* **Testes automatizados aprovados:** Verificação de sintaxe, `FightState` (`active_turn_actor_seq`, buffs 0-dano, invocações/clones, imunidade a DoTs fora de turno e inimigos), `MonoAccountOverlay` (manual estrito, lista vazia, fluxo multi-herói com histórico preservado e recordes individuais), renderização RGBA sem sobreposição em 720p/1080p/1440p/4K, menus de contexto e integração ao vivo com a janela de Configurações.
+* **Versão pronta em `develop`:** `v1.7.1.1` — pacote de correções de bugs no `FightState` (`BUG-001` deduplicação multi-client, `BUG-002` `Hemofilia` do Sram + dano pós-turno/`Glifo Hidrólise` do Beléfone, `BUG-003` `version` em `received` e `BUG-004` proteção de inimigos como `Rolha de Poço` em `SUMMON_RE`), com testes de regressão adicionados em `tests/test_smoke.py`.
+* **Produção atual publicada (`main` / Release):** `v1.7.1.0` (aguardando validação do log do calabouço dos macacos ou comando `"cria uma release nova"` para subir `v1.7.1.1`).
 
 ### Pendências Imediatas (Ação do Desenvolvedor)
-* **Nenhuma pendência técnica aberta:** `v1.7.1.0` publicada na GitHub Release com `Wakfu_Damage_Meter_v1.7.1.0.zip` validado (`HTTP 200`), `wakfu-overlay-updater/versao.txt` atualizado automaticamente pelo GitHub Actions e repositório higienizado (`README.md`, `requirements.txt`, remoção do legado `build.py`).
-* Próximo passo opcional: testar em combate real no Wakfu (solo com `AUTO` desligado + Heróis com `AUTO` ligado) e validar o fluxo de auto-update da `v1.7.0.0` → `v1.7.1.0`.
+* Dar **Push origin** na branch `develop` (para rodar o CI na `v1.7.1.1`) e, quando testar o calabouço dos macacos (ou decidir publicar agora), mandar **"cria uma release nova"** para gerar a Release `v1.7.1.1`.

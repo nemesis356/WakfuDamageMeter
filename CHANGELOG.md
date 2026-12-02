@@ -1,6 +1,16 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.1.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.1.1`).
+
+## [1.7.1.1] - 2026-12-02
+
+### Corrigido
+* **Deduplicação em sessões Multi-Client (`FightState` — `BUG-001`):** Detecta automaticamente quando 2 ou mais clientes do Wakfu escrevem simultaneamente no mesmo `wakfu.log` (via `CREATION DU COMBAT` duplicado em ≤ 2 s ou `(fightId, fighter_id)` repetido em `[_FL_]`) e deduplica linhas idênticas dentro de uma janela de `600 ms` com cota exata `(N - 1)`, eliminando a duplicação de `2×` em dano, cura, armadura e hits `xN` sem afetar hits AoE legítimos nem sessões single-client.
+* **Dano e status pós-fim de turno (`FightState` — `BUG-002`):** Adicionada `"Hemofilia"` (Sram) em `INDEPENDENT_TRIGGER_TAGS` com preservação do dono do turno recém-encerrado (`last_turn_owner`) e vínculo de glifos (`last_placed_glyph` via `GLYPH_RE`), corrigindo 100% da perda/roubo de dano de `Hemofilia` (inclusive a skill fantasma `Lambiaw` no Ecaflip) e recuperando o dano de fim de turno sem tag do Beléfone (`Glifo Hidrólise`).
+* **Inimigos spawnados via `Invoca` (`FightState` — `BUG-004`):** `SUMMON_RE` agora protege inimigos já conhecidos em `enemy_entities`, `Rolha de Poço` e invocações do feitiço de treino `"Invocação"`, impedindo que inimigos spawnados no meio da luta sejam rebaixados para `summon_owner` e descartados como fogo amigo.
+* **Invalidação de versão em `self.received` (`FightState` — `BUG-003`):** Incrementa `self.version` e atualiza `self.last_update_ts` sempre que `self.received` for atualizado, mesmo quando `caster is None`.
+
+---
 
 ## [1.7.1.0] - 2026-12-01
 

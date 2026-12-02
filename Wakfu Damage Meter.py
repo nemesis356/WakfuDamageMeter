@@ -47,7 +47,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "1.7.1.0"
+APP_VERSION = "1.7.1.1"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
 
@@ -129,13 +129,17 @@ ZOBAL_CLONES = frozenset({
 })
 
 SPECIAL_SUMMON_NAMES = ROUBLARD_BOMBS | SRAM_DOUBLES | ZOBAL_CLONES
+TRAINING_DUMMY_NAMES = frozenset({"Rolha de Poço"})
+MULTI_CLIENT_DEDUP_WINDOW_MS = 600
+MULTI_CLIENT_CREATION_WINDOW_MS = 2000
 TAB_COORDS = {"Dano": ("", 50), "Cura": ("", 126), "Armadura": ("", 204)}
 VALID_AVATAR_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 # ============================== REGEX ================================
 
+LOG_TS_RE = re.compile(r"\b(\d{2}):(\d{2}):(\d{2}),(\d{3})\b")
 FL_BREED_RE = re.compile(
-    r"\[_FL_\] fightId=(?P<fight_id>\d+) (?P<name>.+?) breed : (?P<breed>\d+)(?:\s*\[[^\]]+\]\s*isControlledByAI=(?P<ai>true|false))?"
+    r"\[_FL_\] fightId=(?P<fight_id>\d+) (?P<name>.+?) breed : (?P<breed>\d+)(?:\s*\[(?P<fighter_id>[^\]]+)\]\s*isControlledByAI=(?P<ai>true|false))?"
 )
 FL_BYTES_RE = re.compile(rb"[^\r\n]*\[_FL_\] fightId=\d+[^\r\n]*")
 PLAYER_LEVEL_RE = re.compile(r"\[Registro de Jogo\]\s*(?P<name>.+?) agora está (?:em seu nível real|no nível ajustado) \d+")
@@ -216,7 +220,7 @@ INDEPENDENT_TRIGGER_TAGS = frozenset({
     "Represália", "Casco", "Pegando Fogo", "Aura de Chamas",
     "Arrogância", "Loucura Vampírica", "Espinhos",
     # Estados indiretos / venenos / sangramentos / queimaduras
-    "Hemorragia", "Flamejante", "Conflagração", "Toxinas", "Tetatoxina",
+    "Hemorragia", "Hemofilia", "Flamejante", "Conflagração", "Toxinas", "Tetatoxina",
     "Tétano", "Sangramento", "Envenenamento", "Briga Feia", "Cianose",
     "Dissolução", "Faro", "Força Sábia", "Veneno PA", "Veneno PM",
     "Veneno Fulminante", "Solas Ardentes", "Cuspe Ardente", "Ferido",
@@ -331,6 +335,8 @@ class FightState:
             self.awaiting_new_turn_for = defaultdict(bool)
             self.current_caster = None
             self.active_turn_owner = None
+            self.last_turn_owner = None
+            self.last_placed_glyph = {}
             self.active_turn_actor = None
             self.active_raw_caster = None
             self.last_cast_spell = None
@@ -339,6 +345,10 @@ class FightState:
             self.last_damaged_ally = None
             self.combat_phase_started = False
             self.fight_ended = False
+            self._last_creation_ts_ms = None
+            self._fight_client_count = 1
+            self._fl_fighter_seen_counts = defaultdict(int)
+            self._mc_pending_dups = defaultdict(deque)
 
             self.damage = defaultdict(lambda: defaultdict(int))
             self.skill_damage = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
@@ -527,7 +537,49 @@ class FightState:
         if not self.is_combat_active:
             self.reset(is_initial=False)
 
+    @staticmethod
+    def _parse_log_ts_ms(raw_line: str):
+        m = LOG_TS_RE.search(raw_line)
+        if not m:
+            return None
+        h, mi, s, ms = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
+        return ((h * 60 + mi) * 60 + s) * 1000 + ms
+
+    def _is_multi_client_duplicate(self, event_key, ts_ms) -> bool:
+        """
+        Deduplica eventos duplicados quando >= 2 clientes do Wakfu escrevem no mesmo wakfu.log.
+        Usa cota (N - 1) por evento processado dentro da janela de tempo, preservando hits
+        legítimos repetidos em AoE (ex.: 2 alvos idênticos recebendo o mesmo dano).
+        Em sessão single-client (_fight_client_count == 1), nunca descarta nenhuma linha.
+        """
+        if self._fight_client_count < 2 or ts_ms is None:
+            return False
+        q = self._mc_pending_dups[event_key]
+        while q:
+            delta = (ts_ms - q[0][0]) % 86400000
+            if delta > MULTI_CLIENT_DEDUP_WINDOW_MS:
+                q.popleft()
+            else:
+                break
+        if q:
+            q[0][1] -= 1
+            if q[0][1] <= 0:
+                q.popleft()
+            return True
+        q.append([ts_ms, self._fight_client_count - 1])
+        if len(self._mc_pending_dups) > 512:
+            # Limpeza leve de chaves antigas para manter memória constante
+            for k in list(self._mc_pending_dups.keys()):
+                dq = self._mc_pending_dups[k]
+                while dq and ((ts_ms - dq[0][0]) % 86400000) > MULTI_CLIENT_DEDUP_WINDOW_MS:
+                    dq.popleft()
+                if not dq:
+                    del self._mc_pending_dups[k]
+        return False
+
     def process_line(self, raw_line: str, suppress_callbacks: bool = False):
+        ts_ms = self._parse_log_ts_ms(raw_line)
+
         if "[Registro de Jogo]" in raw_line:
             lvl_m = PLAYER_LEVEL_RE.search(raw_line)
             if lvl_m:
@@ -542,8 +594,20 @@ class FightState:
             return
 
         if "CREATION DU COMBAT" in raw_line:
+            with self.lock:
+                is_dup_creation = (
+                    self._last_creation_ts_ms is not None
+                    and ts_ms is not None
+                    and 0 <= ((ts_ms - self._last_creation_ts_ms) % 86400000) <= MULTI_CLIENT_CREATION_WINDOW_MS
+                    and not self.combat_phase_started
+                    and not self.damage
+                )
+                if is_dup_creation:
+                    self._fight_client_count += 1
+                    return
             self.reset()
             with self.lock:
+                self._last_creation_ts_ms = ts_ms
                 self.is_combat_active = True
                 self.fight_ended = False
                 self.last_update_ts = time.time()
@@ -559,6 +623,7 @@ class FightState:
                 breed = breed_m.group("breed").strip()
                 ai_str = breed_m.group("ai")
                 fight_id = breed_m.group("fight_id")
+                fighter_id = breed_m.group("fighter_id")
                 is_ai = (ai_str == "true") if ai_str is not None else None
 
                 should_start_new_fight = False
@@ -584,6 +649,17 @@ class FightState:
 
                 changed = False
                 with self.lock:
+                    if (
+                        fight_id
+                        and fighter_id
+                        and not self.fight_ended
+                        and (self.current_fight_id is None or fight_id == self.current_fight_id)
+                    ):
+                        fkey = (fight_id, fighter_id.strip())
+                        seen_n = self._fl_fighter_seen_counts[fkey] + 1
+                        self._fl_fighter_seen_counts[fkey] = seen_n
+                        if seen_n > self._fight_client_count:
+                            self._fight_client_count = seen_n
                     if name in ROUBLARD_BOMBS:
                         roub = self._find_class_owner("13")
                         if roub:
@@ -766,12 +842,30 @@ class FightState:
             if self.fight_ended:
                 return
 
+            if self._fight_client_count >= 2 and ts_ms is not None:
+                is_turn_end_line = ("para o turno seguinte." in content and bool(TURN_END_RE.search(content)))
+                dedup_key = ("__TURN_END__",) if is_turn_end_line else content
+                if self._is_multi_client_duplicate(dedup_key, ts_ms):
+                    return
+
             summon_m = SUMMON_RE.match(content) if "Invoca " in content else None
             if summon_m:
                 self.is_combat_active = True
                 owner = summon_m.group("caster").strip()
                 summon = summon_m.group("summon").strip()
                 resolved_owner = self._resolve_caster_owner(owner)
+
+                # Inimigos já conhecidos (ex.: Rolha de Poço no treino ou monstros spawnados por
+                # mecânicas de sala) NUNCA devem ser convertidos em invocação aliada.
+                if (
+                    summon in self.enemy_entities
+                    or summon in TRAINING_DUMMY_NAMES
+                    or (self.last_cast_spell == "Invocação" and summon not in SPECIAL_SUMMON_NAMES)
+                ):
+                    self.enemy_entities.add(summon)
+                    self.summon_owner.pop(summon, None)
+                    self.version += 1
+                    return
 
                 if (
                     summon == resolved_owner
@@ -824,6 +918,7 @@ class FightState:
                 )
                 is_ally_target = is_target_player or is_pure_ally_summon
 
+                received_updated = False
                 if sign == "-":
                     if is_target_player:
                         self.last_damaged_ally = target
@@ -835,6 +930,7 @@ class FightState:
                     ):
                         self.received[target][self.character_turn[target]] += amount
                         self.characters.add(target)
+                        received_updated = True
 
                 tags_str = pv_m.group("tags")
                 tag_list = TAG_EXTRACT_RE.findall(tags_str) if "(" in tags_str else ()
@@ -906,6 +1002,13 @@ class FightState:
                             if not same_active_cast or tag_name in INDEPENDENT_TRIGGER_TAGS:
                                 matched_skill = tag_name
                             break
+                        elif tag_name == "Hemofilia":
+                            sram = self.tag_owner.get("Hemorragia") or self._find_class_owner("4")
+                            if sram:
+                                caster = sram
+                                self._safe_assign_tag("Hemofilia", sram)
+                                matched_skill = "Hemofilia"
+                                break
                         elif tag_name in STICKY_OWNER_EFFECTS:
                             if self.current_caster:
                                 self._safe_assign_tag(tag_name, self.current_caster)
@@ -930,6 +1033,19 @@ class FightState:
                                 caster = entry
                             if not pending_owners:
                                 self.pending_untagged_dots.pop(target, None)
+
+                # Dano indireto de fim de turno sem tag logo após TURN_END_RE (ex.: Glifo Hidrólise do Beléfone)
+                if (
+                    sign == "-"
+                    and not is_ally_target
+                    and not caster
+                    and not special_tags
+                    and self.last_turn_owner
+                    and self._is_player_entity(self.last_turn_owner)
+                ):
+                    caster = self.last_turn_owner
+                    if not matched_skill and self.last_placed_glyph.get(caster):
+                        matched_skill = self.last_placed_glyph[caster]
 
                 if sign == "+" and is_ally_target:
                     resolved_c = self._resolve_caster_owner(caster) if caster else None
@@ -987,6 +1103,9 @@ class FightState:
                         if is_ally_target:
                             self.healing[caster][turn_to_log] += amount
 
+                    self.version += 1
+                elif received_updated:
+                    self.last_update_ts = time.time()
                     self.version += 1
                 return
 
@@ -1064,8 +1183,12 @@ class FightState:
                     base_caster = self.current_caster
                 elif target_ally_owner:
                     base_caster = target_ally_owner
-                else:
+                elif self.current_caster:
                     base_caster = self.current_caster
+                elif self.last_turn_owner and self._is_player_entity(self.last_turn_owner):
+                    base_caster = self.last_turn_owner
+                else:
+                    base_caster = None
 
                 if base_caster:
                     owner_caster = self._resolve_caster_owner(base_caster)
@@ -1091,6 +1214,7 @@ class FightState:
             if cast_m or weapon_m:
                 self.is_combat_active = True
                 self.combat_phase_started = True
+                self.last_turn_owner = None
                 self.active_aoe_effect.clear()
                 self.last_damaged_ally = None
                 raw_caster = (cast_m.group("caster") if cast_m else weapon_m.group("caster")).strip()
@@ -1127,6 +1251,7 @@ class FightState:
             if "para o turno seguinte." in content and TURN_END_RE.search(content):
                 self.combat_phase_started = True
                 self.active_aoe_effect.clear()
+                ended_owner = self.active_turn_owner or self.current_caster or self.last_damaged_ally
                 self.last_damaged_ally = None
                 if self.active_turn_owner:
                     if (
@@ -1139,6 +1264,11 @@ class FightState:
                         self.version += 1
                         return
                     self.awaiting_new_turn_for[self.active_turn_owner] = True
+                self.last_turn_owner = (
+                    ended_owner
+                    if (ended_owner and self._is_player_entity(ended_owner))
+                    else None
+                )
                 self.current_caster = None
                 self.active_turn_owner = None
                 self.active_raw_caster = None
@@ -1166,6 +1296,8 @@ class FightState:
                 effect = glyph_m.group("effect").strip()
                 owner_caster = self._resolve_caster_owner(self.current_caster)
                 self._safe_assign_tag(effect, owner_caster)
+                self.last_placed_glyph[owner_caster] = effect
+                self.version += 1
                 return
 
 # ============================== THREADS =================================
@@ -4878,7 +5010,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_1_7_1_0")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_1_7_1_1")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()
