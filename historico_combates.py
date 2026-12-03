@@ -5,7 +5,7 @@ Regras de projeto respeitadas:
 - Registra exclusivamente entidades aliadas (jogadores, Companheiros marcados e
   summons/clones atribuídos ao dono em `origins.invocacoes`); monstros inimigos
   aparecem apenas como metadados (título/alvos), nunca no ranking de combatentes.
-- Retenção automática das últimas 500 lutas não fixadas (`pinned = 0`), preservando
+- Retenção automática das últimas 100 lutas não fixadas (`pinned = 0`), preservando
   indefinidamente todas as lutas fixadas pelo jogador.
 - Escrita segura (SQLite WAL + escrita atômica para Exportar JSON).
 """
@@ -18,7 +18,7 @@ import threading
 import time
 
 HISTORY_DB_FILENAME = "historico_combates.db"
-MAX_UNPINNED_FIGHTS = 500
+MAX_UNPINNED_FIGHTS = 100
 HISTORY_SCHEMA_VERSION = 1
 
 DEFAULT_CLASS_LABELS = {
@@ -28,6 +28,42 @@ DEFAULT_CLASS_LABELS = {
     "15": "Kilorf", "16": "Steamer", "17": "Eliotrope", "18": "Eliotrope",
     "19": "Huppermago", "20": "Beléfone",
 }
+
+
+def compute_element_percentages(elem_damage: dict) -> tuple[dict[str, int], list[dict]]:
+    """
+    Converte dano absoluto por elemento em porcentagens inteiras que somam exatamente 100%
+    (método do maior resto / Hamilton), ordenadas do maior para o menor, no formato
+    exibido ao lado de cada personagem no Dashboard (ex.: Fogo 63% · Terra 29% · Ar 8%).
+    """
+    items = sorted(
+        ((str(el), int(v)) for el, v in (elem_damage or {}).items() if int(v) > 0),
+        key=lambda it: (-it[1], it[0]),
+    )
+    total = sum(v for _, v in items)
+    if total <= 0:
+        return {}, []
+
+    exact = [(el, v, (v * 100.0) / total) for el, v in items]
+    floors = [int(p) for _, _, p in exact]
+    remainder = 100 - sum(floors)
+    order = sorted(range(len(exact)), key=lambda i: (-(exact[i][2] - floors[i]), -exact[i][1], exact[i][0]))
+    for idx in order[:max(0, remainder)]:
+        floors[idx] += 1
+
+    pct_map: dict[str, int] = {}
+    badges: list[dict] = []
+    for (el, dmg, pct_exact), pct_int in zip(exact, floors):
+        if pct_int <= 0:
+            continue
+        pct_map[el] = pct_int
+        badges.append({
+            "element": el,
+            "pct": pct_int,
+            "pct_exact": round(pct_exact, 1),
+            "damage": dmg,
+        })
+    return pct_map, badges
 
 
 def build_combat_record_from_snapshot(
@@ -141,15 +177,12 @@ def build_combat_record_from_snapshot(
             max_turn_seen = max(max_turn_seen, all_turns[-1])
         turns_active = max(len(t_dmg), len(all_turns), 1 if (c_dmg or c_heal or c_arm or c_casts) else 0)
 
-        # Elementos (somente dano)
+        # Elementos (porcentagem total por elemento causado pelo personagem no combate, somando 100%)
         c_elems = {str(el): int(v) for el, v in (elem_map.get(name) or {}).items() if int(v) > 0}
         elem_sum = sum(c_elems.values())
         if c_dmg > 0 and elem_sum < c_dmg:
             c_elems["Neutro"] = c_elems.get("Neutro", 0) + (c_dmg - elem_sum)
-        c_elem_pcts = (
-            {el: round((v / c_dmg) * 100.0, 1) for el, v in sorted(c_elems.items(), key=lambda it: -it[1])}
-            if c_dmg > 0 else {}
-        )
+        c_elem_pcts, c_elem_badges = compute_element_percentages(c_elems) if c_dmg > 0 else ({}, [])
 
         # Origem do dano (Direto / Invocações / Indireto)
         raw_og = orig_map.get(name) or {}
@@ -243,6 +276,7 @@ def build_combat_record_from_snapshot(
             "received_total": c_rec,
             "elements": c_elems,
             "element_pcts": c_elem_pcts,
+            "element_badges": c_elem_badges,
             "origins": c_origins,
             "casts_total": c_casts,
             "casts_crit": c_crits,
@@ -313,7 +347,7 @@ def build_combat_record_from_snapshot(
 
 
 class CombatHistoryStore:
-    """Repositório SQLite thread-safe para histórico de combates (até 500 lutas não fixadas)."""
+    """Repositório SQLite thread-safe para histórico de combates (até 100 lutas não fixadas)."""
 
     def __init__(self, db_path: str, max_unpinned: int = MAX_UNPINNED_FIGHTS):
         self.db_path = os.path.abspath(db_path)

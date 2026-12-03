@@ -536,10 +536,16 @@ def test_historico_combates(wdm):
     assert snap["fight_meta"]["fight_type"] == "PvM"
     assert snap["fight_meta"]["main_enemy"] == "Tortumulto"
 
-    # Valida SQLite CRUD, retenção de fixadas e Export/Import JSON
+    # Valida limite padrão de retenção (100 lutas não fixadas) e porcentagens por elemento somando 100%
+    assert hc.MAX_UNPINNED_FIGHTS == 100, f"Limite padrão esperado 100, encontrado {hc.MAX_UNPINNED_FIGHTS}"
+    pct_check, badges_check = hc.compute_element_percentages({"Fogo": 631, "Terra": 288, "Ar": 81})
+    assert sum(pct_check.values()) == 100 and pct_check == {"Fogo": 63, "Terra": 29, "Ar": 8}
+    assert [b["element"] for b in badges_check] == ["Fogo", "Terra", "Ar"]
+
+    # Valida SQLite CRUD, retenção de 100 lutas não fixadas + preservação de fixadas e Export/Import JSON
     with tempfile.TemporaryDirectory() as tmpd:
         db_path = os.path.join(tmpd, "test_combates.db")
-        store = hc.CombatHistoryStore(db_path, max_unpinned=10)
+        store = hc.CombatHistoryStore(db_path)
         cid = store.save_fight_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
         assert cid is not None and cid >= 1
 
@@ -553,6 +559,10 @@ def test_historico_combates(wdm):
         names_db = [c["name"] for c in full["combatants"]]
         assert names_db == ["HeroSram", "HeroRoub"], f"Monstro inimigo vazou ou ordem errada: {names_db}"
         assert "Tortumulto" not in names_db
+        sram_db = full["combatants"][0]
+        assert sram_db["element_pcts"] == {"Ar": 85, "Fogo": 15}
+        assert sum(sram_db["element_pcts"].values()) == 100
+        assert [b["pct"] for b in sram_db["element_badges"]] == [85, 15]
 
         # Fixar, renomear e buscar
         assert store.set_pinned(cid, True) is True
@@ -560,15 +570,24 @@ def test_historico_combates(wdm):
         listed = store.list_fights(search="S21", pinned_only=True)
         assert len(listed) == 1 and listed[0]["display_title"] == "Calabouço Tortumulto S21"
 
+        # Testa limite automático de 100 lutas não fixadas preservando a luta fixada
+        base_rec = hc.build_combat_record_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
+        for i in range(1, 106):
+            rec_i = json.loads(json.dumps(base_rec))
+            rec_i["meta"]["fight_id"] = f"ret_{i}"
+            store.save_record(rec_i, pinned=False)
+        assert store.count_fights() == 101, f"Esperado 100 não fixadas + 1 fixada = 101, encontrado {store.count_fights()}"
+        assert len(store.list_fights(pinned_only=True)) == 1
+
         # Exportar e reimportar em banco limpo
         exp_path = os.path.join(tmpd, "backup.json")
-        assert store.export_json(exp_path) == 1
+        assert store.export_json(exp_path) == 101
         store2 = hc.CombatHistoryStore(os.path.join(tmpd, "reimport.db"))
-        assert store2.import_json(exp_path) == 1
+        assert store2.import_json(exp_path) == 101
         r2 = store2.list_fights(pinned_only=True)
         assert len(r2) == 1 and r2[0]["display_title"] == "Calabouço Tortumulto S21"
 
-    print("[PASS] 7. Motor Etapa 1 (Elementos/Origens/Crítico/MaxHit/Duração) + SQLite historico_combates OK")
+    print("[PASS] 7. Motor Etapa 1 (Elementos %/Origens/Crítico/MaxHit/Duração) + SQLite historico_combates (limite 100) OK")
 
 
 def main():
