@@ -37,7 +37,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Wakfu Damage Meter · Dashboard de Combates</title>
+<title>Dashboard</title>
 <link rel="icon" href="/assets/favicon" type="image/x-icon" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2415,16 +2415,16 @@ class DashboardServer:
 
 
 def _find_chromium_app_browser() -> str | None:
-    """Encontra Edge/Chrome/Brave no Windows para abrir janela limpa em modo aplicativo (--app=)."""
+    """Encontra Chrome/Brave/Edge no Windows para abrir janela limpa em modo aplicativo (--app=)."""
     candidates = [
-        os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
-        os.path.join(os.environ.get("ProgramFiles", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
-        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
         os.path.join(os.environ.get("ProgramFiles", ""), "Google", "Chrome", "Application", "chrome.exe"),
         os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Google", "Chrome", "Application", "chrome.exe"),
         os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google", "Chrome", "Application", "chrome.exe"),
         os.path.join(os.environ.get("ProgramFiles", ""), "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
         os.path.join(os.environ.get("LOCALAPPDATA", ""), "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+        os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(os.environ.get("ProgramFiles", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
     ]
     for path in candidates:
         if path and os.path.isfile(path):
@@ -2537,13 +2537,11 @@ def run_dashboard_process(base_dir: str, db_path: str, config_path: str, parent_
             tmp_profile = tempfile.mkdtemp(prefix="wdm_dash_")
             _seed_clean_browser_profile(tmp_profile)
             is_edge = os.path.basename(browser).lower().startswith("msedge")
-            private_flag = "--inprivate" if is_edge else "--incognito"
             cmd = [
                 browser,
                 f"--app={url}",
                 "--window-size=1480,880",
                 f"--user-data-dir={tmp_profile}",
-                private_flag,
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-sync",
@@ -2551,6 +2549,9 @@ def run_dashboard_process(base_dir: str, db_path: str, config_path: str, parent_
                 "--disable-features=msImplicitSignIn,msAutoSignIn,msEdgeFRE,msEdgeAccountConsistency,msEdgeFirstRunExperience",
                 "--proxy-bypass-list=127.0.0.1;localhost",
             ]
+            if is_edge:
+                # Edge faz auto-login da conta Microsoft em perfis limpos; --inprivate bloqueia o popup de sincronização
+                cmd.append("--inprivate")
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             proc = subprocess.Popen(cmd, creationflags=creationflags)
             # Aguarda encerramento da janela OU fechamento do Wakfu Damage Meter
