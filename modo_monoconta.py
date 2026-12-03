@@ -1489,6 +1489,7 @@ class MonoAccountOverlay:
         get_top_hwnd=None,
         set_taskbar_visibility=None,
         on_open_settings=None,
+        on_open_dashboard=None,
         on_switch_to_classic=None,
         on_quit=None,
         on_position_changed=None,
@@ -1516,6 +1517,7 @@ class MonoAccountOverlay:
         self._get_top_hwnd = get_top_hwnd
         self._set_taskbar_visibility = set_taskbar_visibility
         self._on_open_settings = on_open_settings
+        self._on_open_dashboard = on_open_dashboard
         self._on_switch_to_classic = on_switch_to_classic
         self._on_quit = on_quit
         self._on_position_changed = on_position_changed
@@ -2316,6 +2318,9 @@ class MonoAccountOverlay:
             lbl.bind("<Button-1>", lambda e, fn=callback: _run_action(fn))
             return lbl
 
+        if self._on_open_dashboard:
+            _add_item("Dashboard", self._on_open_dashboard, fg_color="#ffe066")
+            tk.Frame(inner, bg="#2c2c38", height=1).pack(fill="x", padx=6, pady=3)
         _add_item("⚙ Configurações", self._on_open_settings)
         _add_item("⇄ Alternar para Modo Padrão", self._on_switch_to_classic)
         _add_item("↺ Canto Superior Direito", self.reset_position_top_right)
@@ -2370,18 +2375,21 @@ class MonoAccountOverlay:
         if event.y <= self.cards_start_y:
             if self._header_hovered:
                 rec_x = (self.win_width - self.right_pad) - self.record_box_w
-                pill_w = self._s(48, 34)
+                pill_w = self._s(70, 50)
                 pill_h = self._s(22, 16)
                 pill_x0 = max(2, rec_x - pill_w - self._s(6, 4))
                 pill_y0 = self.record_box_y + self._s(2, 1)
                 if pill_y0 - 2 <= event.y <= pill_y0 + pill_h + 2 and pill_x0 <= event.x <= pill_x0 + pill_w:
-                    mid_x = pill_x0 + (pill_w // 2)
-                    if event.x >= mid_x:
-                        if self._on_quit:
-                            self._on_quit()
-                    else:
+                    slot = (event.x - pill_x0) / max(1, pill_w)
+                    if slot < (1.0 / 3.0):
+                        if self._on_open_dashboard:
+                            self.window.after(10, self._on_open_dashboard)
+                    elif slot < (2.0 / 3.0):
                         if self._on_open_settings:
                             self.window.after(10, self._on_open_settings)
+                    else:
+                        if self._on_quit:
+                            self._on_quit()
                     return
             self._drag_data["x"] = event.x_root - self.pos_x
             self._drag_data["y"] = event.y_root - self.pos_y
@@ -3163,8 +3171,8 @@ class MonoAccountOverlay:
         return self._record_box_pil
 
     def _get_hover_controls_pil(self) -> Image.Image:
-        """Renderiza a cápsula de controles (engrenagem vetorial + X vetorial) sem depender de glifos de fonte."""
-        pill_w = self._s(48, 34)
+        """Renderiza a cápsula de controles (Dashboard vetorial + engrenagem vetorial + X vetorial) sem depender de glifos de fonte."""
+        pill_w = self._s(70, 50)
         pill_h = self._s(22, 16)
         key = (pill_w, pill_h, self.ui_scale)
         cached = getattr(self, "_hover_controls_pil", None)
@@ -3177,7 +3185,7 @@ class MonoAccountOverlay:
         img_hi = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
         d = ImageDraw.Draw(img_hi)
 
-        # Fundo arredondado com borda dourada discreta e divisória central
+        # Fundo arredondado com borda dourada discreta e 2 divisórias (3 slots)
         d.rounded_rectangle(
             (0, 0, sw - 1, sh - 1),
             radius=rad,
@@ -3185,15 +3193,36 @@ class MonoAccountOverlay:
             outline=(114, 100, 56, 215),
             width=ss
         )
-        mid_x = sw // 2
-        d.line((mid_x, 4 * ss, mid_x, sh - 4 * ss), fill=(86, 96, 114, 120), width=max(2, ss // 2))
+        div1_x = sw // 3
+        div2_x = (sw * 2) // 3
+        div_w = max(2, ss // 2)
+        d.line((div1_x, 4 * ss, div1_x, sh - 4 * ss), fill=(86, 96, 114, 120), width=div_w)
+        d.line((div2_x, 4 * ss, div2_x, sh - 4 * ss), fill=(86, 96, 114, 120), width=div_w)
 
         cy = sh / 2.0
+        slot_w = sw / 3.0
 
-        # ---- Ícone 1 (Esquerda): Engrenagem vetorial (Configurações) ----
-        gx = sw * 0.25 + (0.5 * ss)
+        # ---- Ícone 1 (Esquerda): Barras ascendentes vetoriais (Dashboard em amarelo brilhante) ----
+        dx = slot_w * 0.5 + (0.4 * ss)
+        dash_col = (255, 224, 102, 255)
+        bar_w = max(3, int(round(ss * 1.45)))
+        bar_gap = max(2, int(round(ss * 0.9)))
+        base_y = cy + (sh * 0.25)
+        h_bars = (sh * 0.22, sh * 0.46, sh * 0.34)
+        total_bw = 3 * bar_w + 2 * bar_gap
+        bx0 = dx - total_bw / 2.0
+        for idx_b, hb in enumerate(h_bars):
+            x_left = bx0 + idx_b * (bar_w + bar_gap)
+            d.rounded_rectangle(
+                (x_left, base_y - hb, x_left + bar_w, base_y),
+                radius=max(1, bar_w // 3),
+                fill=dash_col,
+            )
+
+        # ---- Ícone 2 (Centro): Engrenagem vetorial (Configurações) ----
+        gx = slot_w * 1.5
         gear_col = (226, 230, 238, 255)
-        outer_r = min(sw * 0.25, sh) * 0.36
+        outer_r = min(slot_w, sh) * 0.34
         body_r = outer_r * 0.72
         hole_r = outer_r * 0.33
         tooth_w = max(4, int(round(outer_r * 0.38)))
@@ -3211,10 +3240,10 @@ class MonoAccountOverlay:
         d.ellipse((gx - body_r, cy - body_r, gx + body_r, cy + body_r), fill=gear_col)
         d.ellipse((gx - hole_r, cy - hole_r, gx + hole_r, cy + hole_r), fill=(14, 17, 24, 255))
 
-        # ---- Ícone 2 (Direita): Cruz "X" vetorial (Fechar) ----
-        xx = sw * 0.75 - (0.5 * ss)
+        # ---- Ícone 3 (Direita): Cruz "X" vetorial (Fechar) ----
+        xx = slot_w * 2.5 - (0.4 * ss)
         x_col = (242, 130, 130, 255)
-        xr = min(sw * 0.25, sh) * 0.27
+        xr = min(slot_w, sh) * 0.25
         lw = max(4, int(round(ss * 1.45)))
         cap_xr = lw * 0.48
         pts = [

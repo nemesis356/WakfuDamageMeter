@@ -46,7 +46,17 @@ except Exception:
     HAS_MONOCONTA = False
 
 from janela_configuracoes import open_settings_window
-from historico_combates import CombatHistoryStore, HISTORY_DB_FILENAME
+from historico_combates import (
+    CombatHistoryStore,
+    HISTORY_DB_FILENAME,
+    build_combat_record_from_snapshot,
+    load_dashboard_prefs,
+    should_ignore_record,
+)
+try:
+    from dashboard_combates import launch_dashboard_subprocess
+except Exception:
+    launch_dashboard_subprocess = None
 
 # ============================== CONFIG E CORES ==============================
 
@@ -227,7 +237,7 @@ def _extract_damage_element(tag_list) -> str:
 TRAINING_DUMMY_NAMES = frozenset({"Rolha de Poço"})
 MULTI_CLIENT_DEDUP_WINDOW_MS = 600
 MULTI_CLIENT_CREATION_WINDOW_MS = 2000
-TAB_COORDS = {"Dano": ("", 50), "Cura": ("", 126), "Armadura": ("", 204)}
+TAB_COORDS = {"Dano": ("", 39), "Cura": ("", 102), "Armadura": ("", 170)}
 VALID_AVATAR_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 # ============================== REGEX ================================
@@ -1855,6 +1865,7 @@ class Win32TrayIcon:
     _ID_TOGGLE_MODE = 1002
     _ID_TOGGLE_CT = 1003
     _ID_QUIT = 1004
+    _ID_DASHBOARD = 1005
 
     def __init__(self, tooltip: str, icon_path: str, on_action):
         self.tooltip = str(tooltip or "Wakfu Damage Meter")[:127]
@@ -2027,6 +2038,8 @@ class Win32TrayIcon:
                     TPM_RIGHTBUTTON = 0x0002
                     TPM_RETURNCMD = 0x0100
                     TPM_NONOTIFY = 0x0080
+                    user32.AppendMenuW(hmenu, MF_STRING, self._ID_DASHBOARD, "Abrir Dashboard")
+                    user32.AppendMenuW(hmenu, MF_SEPARATOR, 0, None)
                     user32.AppendMenuW(hmenu, MF_STRING, self._ID_SETTINGS, "Configurações")
                     user32.AppendMenuW(hmenu, MF_STRING, self._ID_TOGGLE_MODE, "Alternar Modo (Padrão / Foco)")
                     user32.AppendMenuW(hmenu, MF_STRING, self._ID_TOGGLE_CT, "Alternar Click-through")
@@ -2042,7 +2055,9 @@ class Win32TrayIcon:
                     )
                     user32.PostMessageW(hwnd_val, self._WM_NULL, 0, 0)
 
-                    if cmd_id == self._ID_SETTINGS and self.on_action:
+                    if cmd_id == self._ID_DASHBOARD and self.on_action:
+                        self.on_action("dashboard")
+                    elif cmd_id == self._ID_SETTINGS and self.on_action:
                         self.on_action("settings")
                     elif cmd_id == self._ID_TOGGLE_MODE and self.on_action:
                         self.on_action("toggle_mode")
@@ -2557,6 +2572,7 @@ class OverlayApp:
                 get_top_hwnd=self._get_top_hwnd,
                 set_taskbar_visibility=self._set_taskbar_visibility,
                 on_open_settings=self._open_settings,
+                on_open_dashboard=self._open_dashboard,
                 on_switch_to_classic=lambda: self._set_display_mode("classic"),
                 on_quit=self._quit_app,
                 on_position_changed=self._on_mono_position_changed,
@@ -2744,7 +2760,7 @@ class OverlayApp:
         w = self._cs(APP_WIDTH, 320)
         h_det = self._cs(DETAILS_HEIGHT, 140)
         self.img_header_bg = self._create_rounded_bg(w, self._cs(34, 24), self._cs(10, 6), fill=COLOR_HEADER, outline=COLOR_HEADER, width=1)
-        self.img_pill_active = self._create_rounded_bg(self._cs(74, 52), self._cs(26, 18), self._cs(13, 9), fill=TAB_ACTIVE_BG, outline=TAB_ACTIVE_OUTLINE, width=1)
+        self.img_pill_active = self._create_rounded_bg(self._cs(66, 46), self._cs(26, 18), self._cs(13, 9), fill=TAB_ACTIVE_BG, outline=TAB_ACTIVE_OUTLINE, width=1)
         self.img_card_normal = self._create_rounded_bg(self._cs(60, 42), self._cs(76, 54), self._cs(6, 4), fill=CARD_NORMAL_BG, outline=CARD_NORMAL_OUTLINE, width=1)
         self.img_card_mvp = self._create_rounded_bg(self._cs(60, 42), self._cs(76, 54), self._cs(6, 4), fill=CARD_NORMAL_BG, outline=CARD_MVP_OUTLINE, width=max(1, self._cs(2, 1)))
         self.img_details_bg = self._create_rounded_bg(w, h_det, self._cs(10, 6), fill=COLOR_HEADER, outline=CARD_NORMAL_OUTLINE, width=1)
@@ -3036,15 +3052,34 @@ class OverlayApp:
             return
         try:
             active_roster = self._get_active_roster(end_snap, full_snap=end_snap)
-            store.save_fight_from_snapshot(
+            record = build_combat_record_from_snapshot(
                 end_snap,
                 active_roster=active_roster,
                 class_map=CLASS_MAP,
                 special_summon_names=SPECIAL_SUMMON_NAMES,
                 included_chars=self.included_chars,
             )
+            if record is None:
+                return
+            prefs = load_dashboard_prefs(self._config_path())
+            if should_ignore_record(
+                record,
+                ignore_training_dummy=prefs.get("ignore_training_dummy", False),
+                ignored_monsters=prefs.get("ignored_monsters") or [],
+            ):
+                return
+            store.save_record(record)
         except Exception:
             pass
+
+    def _open_dashboard(self):
+        if launch_dashboard_subprocess is None:
+            return
+        proc = getattr(self, "_dashboard_proc", None)
+        if proc is not None and proc.poll() is None:
+            return
+        db_path = os.path.join(BASE_DIR, HISTORY_DB_FILENAME)
+        self._dashboard_proc = launch_dashboard_subprocess(BASE_DIR, db_path, self._config_path())
 
     def _trigger_level_prompt(self, end_snap):
         if getattr(self, "combat_store", None) is not None:
@@ -4001,6 +4036,8 @@ del "%~f0"
                 k: False for k, v in ai_map.items()
                 if k not in summons and v is False and class_map.get(k) in CLASS_MAP
             }
+            cfg_path = self._config_path()
+            dash_prefs = load_dashboard_prefs(cfg_path)
             payload = json.dumps({
                 "schema_version": CONFIG_SCHEMA_VERSION,
                 "included_characters": sorted(self.included_chars),
@@ -4022,13 +4059,14 @@ del "%~f0"
                 "classic_scale_percent": int(self.classic_scale_percent),
                 "mono_scale_percent": int(self.mono_scale_percent),
                 "mono_party_rail_scale_percent": int(self.mono_party_rail_scale_percent),
+                "dashboard_ignore_training_dummy": bool(dash_prefs.get("ignore_training_dummy", False)),
+                "dashboard_ignored_monsters": list(dash_prefs.get("ignored_monsters") or []),
                 "log_path": self.log_path_var.get(),
                 "hotkey": self.hotkey_var.get(),
                 "last_level": self.last_entered_level,
                 "known_classes": known_classes,
                 "known_ai": known_ai
             }, ensure_ascii=False, indent=2)
-            cfg_path = self._config_path()
             if payload == getattr(self, "_last_saved_config_json", None) and os.path.exists(cfg_path):
                 return
             temp_path = os.path.join(BASE_DIR, f"~temp_{CONFIG_FILENAME}")
@@ -4123,16 +4161,16 @@ del "%~f0"
         sc = max(0.5, self.classic_scale_percent / 100.0)
         x, y = event.x / sc, event.y / sc
         if y <= 35:
-            if 5 <= x <= 89:
+            if 5 <= x <= 72:
                 self.mode_var.set("Dano")
                 self.details_auto_scroll = True
-            elif 90 <= x <= 164:
+            elif 73 <= x <= 131:
                 self.mode_var.set("Cura")
                 self.details_auto_scroll = True
-            elif 165 <= x <= 244:
+            elif 132 <= x <= 208:
                 self.mode_var.set("Armadura")
                 self.details_auto_scroll = True
-            elif 245 <= x <= 334:
+            elif 209 <= x <= 274:
                 snap = self.state.snapshot()
                 if snap.get("last_fight_data"):
                     self.view_last_fight = not self.view_last_fight
@@ -4141,8 +4179,10 @@ del "%~f0"
                 self.selected_char = None
                 self.details_auto_scroll = True
                 self._last_state_hash = None
-            elif 335 <= x <= 421:
+            elif 275 <= x <= 336:
                 self._toggle_details()
+            elif 337 <= x <= 421:
+                self._open_dashboard()
             elif 422 <= x <= 447:
                 self._open_settings()
             elif 448 <= x <= 475:
@@ -4315,6 +4355,8 @@ del "%~f0"
                 if tray_act == "quit":
                     self._quit_app()
                     return
+                elif tray_act == "dashboard":
+                    self._open_dashboard()
                 elif tray_act == "settings":
                     self._open_settings()
                 elif tray_act == "toggle_mode":
@@ -4505,12 +4547,14 @@ del "%~f0"
             self.canvas.create_text(self._cs(t_x), hdr_cy, text=t_name, fill=color, font=f_tab, anchor="center", tags="dynamic")
 
         hist_color = "#4caf7d" if self.view_last_fight else TEXT_GRAY
-        self.canvas.create_text(self._cs(290), hdr_cy, text="⏳ Passado", fill=hist_color, font=f_tab, anchor="center", tags="dynamic")
+        self.canvas.create_text(self._cs(242), hdr_cy, text="Passado", fill=hist_color, font=f_tab, anchor="center", tags="dynamic")
 
         det_color = TEXT_YELLOW if self.show_details else TEXT_GRAY
-        self.canvas.create_text(self._cs(376), hdr_cy, text="📊 Detalhes", fill=det_color, font=f_tab, anchor="center", tags="dynamic")
+        self.canvas.create_text(self._cs(306), hdr_cy, text="Detalhes", fill=det_color, font=f_tab, anchor="center", tags="dynamic")
+
+        self.canvas.create_text(self._cs(378), hdr_cy, text="Dashboard", fill="#FFE066", font=f_tab, anchor="center", tags="dynamic")
         if self.clickthrough:
-            self.canvas.create_text(self._cs(418), hdr_cy, text="🔒", fill=TEXT_YELLOW, font=self._cfont(8), anchor="center", tags="dynamic")
+            self.canvas.create_text(self._cs(419), hdr_cy, text="🔒", fill=TEXT_YELLOW, font=self._cfont(8), anchor="center", tags="dynamic")
 
         display_order = self._get_ranked_display_order(active_roster, totals) if active_roster else []
         self._last_display_order = display_order
@@ -4737,6 +4781,10 @@ del "%~f0"
             if getattr(self, "mono_overlay", None) is not None:
                 try: self.mono_overlay.cleanup()
                 except Exception: pass
+            dash_proc = getattr(self, "_dashboard_proc", None)
+            if dash_proc is not None and dash_proc.poll() is None:
+                try: dash_proc.terminate()
+                except Exception: pass
             try: self._save_config()
             except Exception: pass
             try: keyboard.unhook_all()
@@ -4754,6 +4802,10 @@ del "%~f0"
 _APP_MUTEX = None
 
 if __name__ == "__main__":
+    if "--dashboard" in sys.argv:
+        import dashboard_combates as _dc
+        _dc.main([a for a in sys.argv[1:] if a != "--dashboard"])
+        sys.exit(0)
     if sys.platform == "win32":
         _k32 = ctypes.windll.kernel32
         _k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]

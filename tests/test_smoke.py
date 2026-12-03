@@ -21,7 +21,7 @@ sys.path.insert(0, REPO_DIR)
 def test_syntax():
     import ast, builtins
     builtin_names = set(dir(builtins)) | {"__file__", "__name__", "__package__", "__doc__", "__spec__"}
-    for fname in ("Wakfu Damage Meter.py", "modo_monoconta.py", "janela_configuracoes.py", "historico_combates.py"):
+    for fname in ("Wakfu Damage Meter.py", "modo_monoconta.py", "janela_configuracoes.py", "historico_combates.py", "dashboard_combates.py"):
         fpath = os.path.join(REPO_DIR, fname)
         py_compile.compile(fpath, doraise=True)
         with open(fpath, "r", encoding="utf-8") as f:
@@ -674,6 +674,85 @@ def test_historico_combates(wdm):
     print("[PASS] 7. Motor Etapa 1 (Elementos %/Origens Guia 1.93/BUG-005..008) + SQLite historico_combates (limite 100) OK")
 
 
+def test_dashboard_combates(wdm):
+    import tempfile
+    import urllib.request
+    import historico_combates as hc
+    import dashboard_combates as dc
+
+    # Valida filtro de Rolha de Poço e monstros ignorados
+    rec_dummy = {"meta": {"title": "Rolha de Poço", "enemies": ["Rolha de Poço"]}}
+    rec_boss = {"meta": {"title": "Sor'Hon, Senhor da Chama", "enemies": ["Sor'Hon, Senhor da Chama"]}}
+    assert hc.should_ignore_record(rec_dummy, ignore_training_dummy=True) is True
+    assert hc.should_ignore_record(rec_dummy, ignore_training_dummy=False) is False
+    assert hc.should_ignore_record(rec_boss, ignore_training_dummy=True) is False
+    assert hc.should_ignore_record(rec_boss, ignore_training_dummy=False, ignored_monsters=["sor'hon, senhor da chama"]) is True
+
+    # Valida servidor HTTP loopback + endpoints completos do Dashboard v2.0
+    fs = wdm.FightState()
+    fs.process_line("INFO 16:00:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs.process_line("INFO 16:00:00,100 - [_FL_] fightId=9101 HeroL breed : 13 [101] isControlledByAI=false", suppress_callbacks=True)
+    fs.process_line("INFO 16:00:00,100 - [_FL_] fightId=9101 BossZ breed : 4500 [901] isControlledByAI=true", suppress_callbacks=True)
+    fs.process_line("INFO 16:00:02,000 - [Registro de Lutas] HeroL lança Bomba Imolante. (Crítico)", suppress_callbacks=True)
+    fs.process_line("INFO 16:00:02,050 - [Registro de Lutas] BossZ: -15.000 PV (Fogo) (Bomba Imolante)", suppress_callbacks=True)
+    fs.process_line("INFO 16:00:20,000 - [FIGHT] End fight with id 9101", suppress_callbacks=True)
+    snap = fs.snapshot()
+
+    with tempfile.TemporaryDirectory() as tmpd:
+        db_path = os.path.join(tmpd, "dash.db")
+        cfg_path = os.path.join(tmpd, "cfg.json")
+        srv = dc.DashboardServer(base_dir=REPO_DIR, db_path=db_path, config_path=cfg_path)
+        cid1 = srv.store.save_fight_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
+        rec2 = hc.build_combat_record_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
+        rec2["meta"]["fight_id"] = "9102"
+        cid2 = srv.store.save_record(rec2)
+        assert cid1 and cid2 and srv.store.count_fights() == 2
+
+        port = srv.start()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            base = f"http://127.0.0.1:{port}"
+            html = opener.open(f"{base}/", timeout=5).read().decode("utf-8")
+            assert "wdm-solid" in html and "Ignorar Rolha de Poço" in html and "swSelectMode" in html
+
+            listed = json.loads(opener.open(f"{base}/api/fights", timeout=5).read().decode("utf-8"))
+            assert listed["total_count"] == 2 and len(listed["fights"]) == 2
+
+            detail = json.loads(opener.open(f"{base}/api/fight/{cid1}", timeout=5).read().decode("utf-8"))
+            assert detail["display_title"] == "BossZ" and detail["combatants"][0]["element_pcts"] == {"Fogo": 100}
+
+            # Prefs (Ignorar Rolha de Poço + monstros ignorados)
+            req_p = urllib.request.Request(
+                f"{base}/api/prefs",
+                data=json.dumps({"ignore_training_dummy": True, "ignored_monsters": ["Papatudo"]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            saved_p = json.loads(opener.open(req_p, timeout=5).read().decode("utf-8"))
+            assert saved_p["ignore_training_dummy"] is True and saved_p["ignored_monsters"] == ["Papatudo"]
+            assert hc.load_dashboard_prefs(cfg_path) == saved_p
+
+            # Assets (avatar real + ícone real de feitiço)
+            av_bytes = opener.open(f"{base}/assets/avatar/13", timeout=5).read()
+            assert av_bytes[:4] == b"\x89PNG"
+            sk_bytes = opener.open(f"{base}/assets/skill?breed=13&name=Bomba+Imolante", timeout=5).read()
+            assert sk_bytes[:4] == b"\x89PNG"
+
+            # Exclusão múltipla
+            req_d = urllib.request.Request(
+                f"{base}/api/fights/delete",
+                data=json.dumps({"ids": [cid1, cid2]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            del_res = json.loads(opener.open(req_d, timeout=5).read().decode("utf-8"))
+            assert del_res["deleted"] == 2 and srv.store.count_fights() == 0
+        finally:
+            srv.stop()
+
+    print("[PASS] 8. Dashboard v2.0 (HTTP local, filtros ignorados, seleção/exclusão múltipla e assets) OK")
+
+
 def main():
     test_syntax()
     test_assets_and_icons()
@@ -683,6 +762,7 @@ def main():
     test_modo_foco(wdm)
     test_janela_configuracoes()
     test_historico_combates(wdm)
+    test_dashboard_combates(wdm)
     print("\nALL SMOKE TESTS PASSED!")
 
 

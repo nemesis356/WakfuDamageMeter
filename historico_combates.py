@@ -20,6 +20,93 @@ import time
 HISTORY_DB_FILENAME = "historico_combates.db"
 MAX_UNPINNED_FIGHTS = 100
 HISTORY_SCHEMA_VERSION = 1
+TRAINING_DUMMY_TITLES = frozenset({"rolha de poço", "rolha de poco", "grande saco de batatas"})
+
+
+def should_ignore_record(
+    record: dict,
+    ignore_training_dummy: bool = False,
+    ignored_monsters=None,
+) -> bool:
+    """Retorna True se o combate deve ser ignorado com base em Rolha de Poço ou monstros ignorados."""
+    if not isinstance(record, dict):
+        return True
+    meta = record.get("meta") or {}
+    title_l = str(meta.get("title") or "").strip().lower()
+    enemies_l = [str(e).strip().lower() for e in (meta.get("enemies") or ()) if str(e).strip()]
+
+    if ignore_training_dummy:
+        if title_l in TRAINING_DUMMY_TITLES:
+            return True
+        if enemies_l and all(e in TRAINING_DUMMY_TITLES for e in enemies_l):
+            return True
+
+    ignored_set = {str(m).strip().lower() for m in (ignored_monsters or ()) if str(m).strip()}
+    if ignored_set:
+        if title_l in ignored_set:
+            return True
+        if enemies_l and all(e in ignored_set for e in enemies_l):
+            return True
+    return False
+
+
+def load_dashboard_prefs(config_path: str) -> dict:
+    """Lê preferências do Dashboard (ignorar Rolha de Poço + monstros ignorados) do JSON de config."""
+    default = {"ignore_training_dummy": False, "ignored_monsters": []}
+    if not config_path or not os.path.isfile(config_path):
+        return default
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            return default
+        ign_dummy = bool(raw.get("dashboard_ignore_training_dummy", False))
+        raw_list = raw.get("dashboard_ignored_monsters") or []
+        cleaned = []
+        seen = set()
+        if isinstance(raw_list, list):
+            for item in raw_list:
+                s = str(item or "").strip()
+                if s and s.lower() not in seen:
+                    seen.add(s.lower())
+                    cleaned.append(s)
+        return {"ignore_training_dummy": ign_dummy, "ignored_monsters": cleaned}
+    except Exception:
+        return default
+
+
+def save_dashboard_prefs(config_path: str, ignore_training_dummy: bool, ignored_monsters: list) -> dict:
+    """Atualiza atomicamente apenas as preferências do Dashboard no JSON de config existente."""
+    cleaned = []
+    seen = set()
+    for item in (ignored_monsters or ()):
+        s = str(item or "").strip()
+        if s and s.lower() not in seen:
+            seen.add(s.lower())
+            cleaned.append(s)
+    prefs = {"ignore_training_dummy": bool(ignore_training_dummy), "ignored_monsters": cleaned}
+    if not config_path:
+        return prefs
+    abs_cfg = os.path.abspath(config_path)
+    data = {}
+    if os.path.isfile(abs_cfg):
+        try:
+            with open(abs_cfg, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    data["dashboard_ignore_training_dummy"] = prefs["ignore_training_dummy"]
+    data["dashboard_ignored_monsters"] = prefs["ignored_monsters"]
+    parent = os.path.dirname(abs_cfg)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = os.path.join(parent or ".", f"~temp_{os.path.basename(abs_cfg)}")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, abs_cfg)
+    return prefs
 
 DEFAULT_CLASS_LABELS = {
     "1": "Feca", "2": "Osamodas", "3": "Enutrof", "4": "Sram", "5": "Xelor",
@@ -601,7 +688,23 @@ class CombatHistoryStore:
                 conn.commit()
                 return cur.rowcount > 0
 
-    def export_json(self, dest_path: str) -> int:
+    def delete_fights(self, combat_ids: list) -> int:
+        clean_ids = []
+        for cid in (combat_ids or ()):
+            try:
+                clean_ids.append(int(cid))
+            except (TypeError, ValueError):
+                continue
+        if not clean_ids:
+            return 0
+        placeholders = ",".join("?" for _ in clean_ids)
+        with self._lock:
+            with self._connect() as conn:
+                cur = conn.execute(f"DELETE FROM combates WHERE id IN ({placeholders})", clean_ids)
+                conn.commit()
+                return int(cur.rowcount or 0)
+
+    def export_json_payload(self) -> dict:
         with self._lock:
             with self._connect() as conn:
                 rows = conn.execute("SELECT * FROM combates ORDER BY id ASC").fetchall()
@@ -612,21 +715,23 @@ class CombatHistoryStore:
                         "custom_title": r["custom_title"],
                         "record": json.loads(r["payload_json"]),
                     })
-        payload = json.dumps(
-            {"schema_version": HISTORY_SCHEMA_VERSION, "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"), "fights": items},
-            ensure_ascii=False,
-            indent=2,
-        )
+        return {
+            "schema_version": HISTORY_SCHEMA_VERSION,
+            "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "fights": items,
+        }
+
+    def export_json(self, dest_path: str) -> int:
+        data = self.export_json_payload()
+        payload = json.dumps(data, ensure_ascii=False, indent=2)
         abs_dest = os.path.abspath(dest_path)
         tmp = os.path.join(os.path.dirname(abs_dest), f"~temp_{os.path.basename(abs_dest)}")
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(payload)
         os.replace(tmp, abs_dest)
-        return len(items)
+        return len(data["fights"])
 
-    def import_json(self, src_path: str) -> int:
-        with open(src_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+    def import_json_payload(self, data: dict) -> int:
         fights = data.get("fights") if isinstance(data, dict) else None
         if not isinstance(fights, list):
             return 0
@@ -642,3 +747,8 @@ class CombatHistoryStore:
             if saved_id is not None:
                 imported += 1
         return imported
+
+    def import_json(self, src_path: str) -> int:
+        with open(src_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return self.import_json_payload(data)
