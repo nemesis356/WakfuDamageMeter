@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v1.7.3.0`)
+# Dossiê Técnico — Wakfu Damage Meter (`v1.7.3.1`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v1.7.3.0`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v1.7.3.1`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -39,7 +39,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState`, `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão, Excel, Auto-Updater e orquestração do Modo Foco e Configurações). `APP_VERSION = "1.7.3.0"`. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState`, `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão, Excel, Auto-Updater e orquestração do Modo Foco e Configurações). `APP_VERSION = "1.7.3.1"`. |
 | `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager`, `_FontCache`, `VerticalPartyRailOverlay` (aba vertical flutuante de equipe com fundo 0%, entrada deslizante e troca simultânea de ranking) e `MonoAccountOverlay`. **Zero** lógica de leitura de log ou parsing. |
 | `janela_configuracoes.py` | Módulo isolado da janela de Configurações Minimalista Clean (`884×650`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, layout em 2 colunas sem caixas aninhadas, controle segmentado, switches em pílula, slider dourado, chips de Heróis, listas recuadas com scrollbar discreta e captura interativa de atalho). |
 | `skill_icons.json` | Mapeamento oficial Wakfu 1.94 PT-BR (~1.350+ chaves + 14 regras em `_class_overrides`) ligando nomes de magias, inatos, invocações, bombas, armadilhas, estados indiretos e sublimações aos PNGs em `icones_magias/`. |
@@ -69,7 +69,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
   * **`Y`:** Implementação de novas funcionalidades de alta relevância (ex.: Modo Foco).
   * **`Z`:** Implementação menor que o usuário consegue ver ou sentir usando o app, ou quando `W` ultrapassar `99`.
   * **`W`:** Qualquer correção de bugs (vai de `0` até `99`).
-* **Nome fixo do script principal:** Entregar SEMPRE como `Wakfu Damage Meter.py` (nunca `Wakfu_Damage_Meter_v1.x.x.py`). A versão fica apenas em `APP_VERSION`, no mutex (`WakfuDamageMeter_Mutex_1_7_3_0`) e no nome do `.zip`.
+* **Nome fixo do script principal:** Entregar SEMPRE como `Wakfu Damage Meter.py` (nunca `Wakfu_Damage_Meter_v1.x.x.py`). A versão fica apenas em `APP_VERSION`, no mutex (`WakfuDamageMeter_Mutex_1_7_3_1`) e no nome do `.zip`.
 * **Estrutura do `.zip` da release:** O `atualizador_ninja.bat` espera `Wakfu Damage Meter\*` na raiz do `.zip` (exatamente o que o `forja.bat` gera ao compactar `dist\Wakfu Damage Meter`).
 
 ### Arquitetura e UI
@@ -127,8 +127,8 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 ## 5. Pendências Atuais e Exatamente Onde Paramamos
 
 ### Estado Atual
-* **Versão atual (`main`, `develop` e tag `v1.7.3.0`):** `v1.7.3.0` — Barra Vertical Flutuante de Equipe no Modo Foco (`VerticalPartyRailOverlay` em `modo_monoconta.py`: fundo opacidade 0%, até 6 aliados em ordem decrescente com troca simultânea deslizante, entrada de cima para baixo, recolhimento automático ao fim do combate, acoplada ao Modo Automático com sobrescrita no menu de botão direito, clique para focar aliado, arrastável e compatível com Click-through), validada com 6/6 testes em `tests/test_smoke.py` e captura visual RGBA real.
+* **Versão atual (`main`, `develop` e tag `v1.7.3.1`):** `v1.7.3.1` — Hotfix imediato da Barra Vertical Flutuante de Equipe (`MONO_ANIM_INTERVAL_MS` corrigido no timer de animação, limpeza de `_render_entries` em `on_new_fight_start()` e assentamento rápido de contagem de dano para 0% CPU), validado com 6/6 smoke tests + bateria de 9 cenários + teste em `mainloop()` em tempo real + auditoria AST sem nomes indefinidos.
 * **Deploy e Auto-Updater 100% automatizados:** GitHub Actions (`ci.yml` + `release.yml`) e Secret `UPDATER_REPO_TOKEN` ativos.
 
 ### Pendências Imediatas (Ação do Desenvolvedor)
-* **Nenhuma pendência aberta.** Projeto estável em `v1.7.3.0`.
+* **Nenhuma pendência aberta.** Projeto estável em `v1.7.3.1`.

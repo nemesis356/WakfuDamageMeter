@@ -49,7 +49,7 @@ from janela_configuracoes import open_settings_window
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "1.7.3.0"
+APP_VERSION = "1.7.3.1"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
 
@@ -4325,7 +4325,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_1_7_3_0")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_1_7_3_1")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

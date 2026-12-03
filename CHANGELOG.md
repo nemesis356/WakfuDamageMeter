@@ -1,6 +1,15 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.3.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.3.1`).
+
+## [1.7.3.1] - 2026-12-03
+
+### Corrigido
+* **Timer de animação da Barra Vertical Flutuante (`VerticalPartyRailOverlay`):** Corrigido nome da constante de intervalo (`MONO_ANIM_INTERVAL_MS` no lugar de `MONO_ANIM_TICK_MS`), que impedia silenciosamente o agendamento da animação deslizante de entrada/troca/recolhimento em combate real.
+* **Limpeza completa ao iniciar nova luta (`on_new_fight_start`):** Limpa `_render_entries`, cancela recolhimentos pendentes e zera `_reveal_progress` imediatamente ao iniciar novo combate, evitando qualquer card fantasma da luta anterior.
+* **Assentamento rápido do contador de dano (0% CPU):** Ajustada a curva de interpolação (`k_num = 18.0`) com tolerância proporcional para finalizar a animação em ~320 ms mesmo em golpes acima de `1M`.
+
+---
 
 ## [1.7.3.0] - 2026-12-02
 

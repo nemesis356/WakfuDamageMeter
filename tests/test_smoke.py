@@ -304,6 +304,7 @@ def test_modo_foco(wdm):
         rail.set_parent_visible(True)
         rail.update_party([("HeroA", 30000, "4"), ("HeroB", 18000, "18"), ("HeroC", 9000, "20")], is_combat=True, focused_char="HeroA")
         assert rail._reveal_target == 1.0
+        assert rail._anim_after_id is not None, "Regressão BUG-RAIL-01: timer de animação da barra vertical não agendou!"
         y0 = rail._card_target_y["HeroA"]
         y1 = rail._card_target_y["HeroB"]
         assert y0 < y1
@@ -325,9 +326,11 @@ def test_modo_foco(wdm):
             assert rf.mode == "RGBA" and rf.size == (rail.rail_w, rail.rail_h)
             assert rf.getpixel((0, 0))[3] == 0, "Fundo da barra vertical deve ter opacidade 0%"
 
-        # Fim de combate dispara recolhimento suave (reveal_target -> 0.0)
+        # Fim de combate dispara recolhimento suave (reveal_target -> 0.0) e nova luta limpa fantasmas
         rail.update_party([], is_combat=False, focused_char="HeroB")
         assert rail._reveal_target == 0.0
+        rail.on_new_fight_start()
+        assert rail._render_entries == [], "Regressão BUG-RAIL-02: on_new_fight_start deve limpar _render_entries!"
 
         overlay.cleanup()
         print("[PASS] 5. Modo Foco + Heróis + Barra Vertical de Equipe (720p-4K) OK")

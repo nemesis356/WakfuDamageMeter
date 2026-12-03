@@ -1014,11 +1014,21 @@ class VerticalPartyRailOverlay:
             self._on_position_changed(self.pos_x, self.pos_y)
 
     def on_new_fight_start(self):
+        self._cancel_anim()
         self._entries = []
+        self._render_entries = []
         self._card_cur_y.clear()
         self._card_target_y.clear()
         self._card_disp_dmg.clear()
+        self._reveal_progress = 0.0
+        self._reveal_target = 0.0
         self._last_sig = None
+        if self._win_mapped:
+            self._win_mapped = False
+            try:
+                self.window.withdraw()
+            except Exception:
+                pass
 
     def set_clickthrough(self, enabled: bool):
         self.clickthrough = bool(enabled)
@@ -1157,7 +1167,7 @@ class VerticalPartyRailOverlay:
             return
         self._last_anim_ts = time.perf_counter()
         try:
-            self._anim_after_id = self.window.after(MONO_ANIM_TICK_MS, self._anim_tick)
+            self._anim_after_id = self.window.after(MONO_ANIM_INTERVAL_MS, self._anim_tick)
         except Exception:
             self._anim_after_id = None
 
@@ -1186,7 +1196,7 @@ class VerticalPartyRailOverlay:
 
         # 2. Troca simultânea deslizante de posição Y + contagem suave do dano
         k_pos = 1.0 - math.exp(-dt * 15.5)
-        k_num = 1.0 - math.exp(-dt * 14.0)
+        k_num = 1.0 - math.exp(-dt * 18.0)
         for cname, dmg, _br in self._render_entries:
             ty = self._card_target_y.get(cname, float(self.pad_t))
             cy = self._card_cur_y.get(cname, ty)
@@ -1197,7 +1207,8 @@ class VerticalPartyRailOverlay:
                 self._card_cur_y[cname] = ty
 
             cd = self._card_disp_dmg.get(cname, float(dmg))
-            if abs(float(dmg) - cd) > 0.9:
+            dmg_tol = max(1.0, float(dmg) * 0.0015)
+            if abs(float(dmg) - cd) > dmg_tol:
                 self._card_disp_dmg[cname] = cd + (float(dmg) - cd) * k_num
                 needs_more = True
             else:
@@ -1217,7 +1228,7 @@ class VerticalPartyRailOverlay:
 
         if needs_more:
             try:
-                self._anim_after_id = self.window.after(MONO_ANIM_TICK_MS, self._anim_tick)
+                self._anim_after_id = self.window.after(MONO_ANIM_INTERVAL_MS, self._anim_tick)
             except Exception:
                 self._anim_after_id = None
 
