@@ -715,6 +715,15 @@ def test_dashboard_combates(wdm):
             html = opener.open(f"{base}/", timeout=5).read().decode("utf-8")
             assert "wdm-solid" in html and "Ignorar Rolha de Poço" in html and "swSelectMode" in html
             assert "Exportar JSON" not in html and "Importar JSON" not in html
+            assert "btnBarOrigin" in html and "btnBarElements" in html and "smoothCurvePath" in html
+
+            # Classificação offline PT-BR de Chefe de Calabouço / Chefe Supremo (sem falsos positivos)
+            assert hc.classify_boss_kind("Sor'Hon, Senhor da Chama") == "dungeon"
+            assert hc.classify_boss_kind("Smagador Real") == "dungeon"
+            assert hc.classify_boss_kind("Nogord, o Lagartalado") == "ultimate"
+            assert hc.classify_boss_kind("Ogrest") == "ultimate"
+            assert hc.classify_boss_kind("Rolha de Poço") is None
+            assert hc.classify_boss_kind("Smagador") is None
 
             listed = json.loads(opener.open(f"{base}/api/fights", timeout=5).read().decode("utf-8"))
             assert listed["total_count"] == 2 and len(listed["fights"]) == 2
@@ -733,11 +742,15 @@ def test_dashboard_combates(wdm):
             assert saved_p["ignore_training_dummy"] is True and saved_p["ignored_monsters"] == ["Papatudo"]
             assert hc.load_dashboard_prefs(cfg_path) == saved_p
 
-            # Assets (avatar real + ícone real de feitiço)
+            # Assets (avatar real + ícone real de feitiço + ícones oficiais de Chefe)
             av_bytes = opener.open(f"{base}/assets/avatar/13", timeout=5).read()
             assert av_bytes[:4] == b"\x89PNG"
             sk_bytes = opener.open(f"{base}/assets/skill?breed=13&name=Bomba+Imolante", timeout=5).read()
             assert sk_bytes[:4] == b"\x89PNG"
+            boss_d_bytes = opener.open(f"{base}/assets/boss/dungeon", timeout=5).read()
+            assert boss_d_bytes[:4] == b"\x89PNG"
+            boss_u_bytes = opener.open(f"{base}/assets/boss/ultimate", timeout=5).read()
+            assert boss_u_bytes[:4] == b"\x89PNG"
 
             # Exclusão múltipla
             req_d = urllib.request.Request(

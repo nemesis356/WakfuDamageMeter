@@ -93,7 +93,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   .app-shell {
     display: grid;
-    grid-template-columns: 314px 1fr;
+    grid-template-columns: 266px minmax(0, 1fr);
     height: 100vh;
     width: 100vw;
     background:
@@ -367,6 +367,21 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   .fi-id { color: var(--text-muted); font-weight: 500; margin-right: 5px; flex-shrink: 0; }
   .fi-pin { color: var(--gold); font-size: 13px; flex-shrink: 0; }
+  .boss-ico-side {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+    flex-shrink: 0;
+    margin-right: 5px;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+  }
+  .boss-ico-head {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    flex-shrink: 0;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+  }
   .fi-metrics {
     display: flex;
     align-items: center;
@@ -430,9 +445,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    padding: 18px 24px 20px;
-    gap: 16px;
+    padding: 20px 26px 20px;
+    gap: 14px;
     overflow-y: auto;
+    background:
+      radial-gradient(840px 220px at 18% -6%, rgba(242, 201, 76, 0.065), transparent 68%),
+      transparent;
   }
 
   .empty-state {
@@ -458,20 +476,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   }
   .fh-left { min-width: 0; }
   .fh-title-row {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 10px;
   }
   .fh-title {
     font-family: var(--font-display);
-    font-size: 24px;
+    font-size: 26px;
     font-weight: 800;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.028em;
     color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
@@ -524,52 +542,64 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     color: var(--gold-bright);
   }
 
-  /* ================= KPI STRIP ================= */
+  /* ================= KPI STRIP (FAIXA TÁTICA UNIFICADA SEM CAIXAS) ================= */
   .kpi-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    background: var(--bg-panel);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    overflow: hidden;
+    grid-template-columns: 1.30fr 1.18fr 1.18fr 0.94fr;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+    padding: 4px 0 16px;
+    overflow: visible;
   }
   .kpi-cell {
-    padding: 14px 18px;
-    border-right: 1px solid var(--border);
+    padding: 2px 20px 2px 0;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: 4px;
+    gap: 5px;
   }
-  .kpi-cell:last-child { border-right: none; }
+  .kpi-cell + .kpi-cell { padding-left: 20px; }
+  .kpi-cell:last-child { padding-right: 0; border-right: none; }
   .kpi-label {
     font-size: 13px;
     font-weight: 500;
     color: var(--text-secondary);
+    white-space: nowrap;
+  }
+  .kpi-cell:first-child .kpi-label {
+    color: var(--gold);
+    font-weight: 600;
   }
   .kpi-val {
     font-family: var(--font-display);
-    font-size: 27px;
+    font-size: 25px;
     font-weight: 800;
-    letter-spacing: -0.03em;
+    letter-spacing: -0.025em;
     color: var(--text-primary);
-    line-height: 1.15;
+    line-height: 1.12;
+  }
+  .kpi-cell:first-child .kpi-val {
+    font-size: 35px;
+    letter-spacing: -0.032em;
+    line-height: 1.06;
   }
   .kpi-val.gold { color: var(--gold-bright); }
   .kpi-sub {
     font-size: 13px;
-    color: var(--text-secondary);
+    color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .kpi-sub strong { color: var(--text-primary); font-weight: 600; }
+  .kpi-sub strong { color: var(--text-secondary); font-weight: 600; }
 
   /* ================= WORKSPACE GRID ================= */
   .workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1.44fr) minmax(390px, 0.92fr);
-    gap: 16px;
+    grid-template-columns: minmax(0, 1.66fr) minmax(360px, 0.82fr);
+    gap: 15px;
     flex: 1;
     min-height: 0;
   }
@@ -647,10 +677,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   .char-row {
     display: grid;
-    grid-template-columns: 44px 1fr auto;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
     align-items: center;
-    gap: 12px;
-    padding: 8px 13px;
+    gap: 10px;
+    padding: 8px 11px;
     border-radius: 10px;
     background: rgba(20, 29, 44, 0.55);
     border: 1px solid var(--border);
@@ -665,20 +695,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   .avatar-wrap {
     position: relative;
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
   }
   .avatar-img {
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     object-fit: cover;
     border: 2px solid rgba(255,255,255,0.16);
     background: #141D2C;
   }
   .avatar-fallback {
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     border: 2px solid rgba(255,255,255,0.16);
     background: #182334;
@@ -735,21 +765,90 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .elem-list {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 8px;
     flex-wrap: wrap;
+    margin-left: 4px;
+    padding-left: 8px;
+    border-left: 1px solid rgba(255, 255, 255, 0.09);
   }
-  .elem-pill {
+  .el-clean {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 1px 7px 1px 6px;
-    border-radius: 5px;
-    background: rgba(255, 255, 255, 0.048);
-    border-left: 3px solid var(--el-color, #94A3B8);
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-primary);
-    line-height: 1.35;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    cursor: help;
+  }
+  .el-clean .el-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--el-color, #94A3B8);
+    opacity: 0.42;
+    flex-shrink: 0;
+  }
+  .el-clean.dom {
+    color: var(--el-color, var(--text-primary));
+    font-weight: 700;
+  }
+  .el-clean.dom .el-dot {
+    width: 7px;
+    height: 7px;
+    opacity: 1;
+    box-shadow: 0 0 8px color-mix(in srgb, var(--el-color, #94A3B8) 55%, transparent);
+  }
+
+  .rank-legend-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 11px;
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    flex-wrap: wrap;
+  }
+  .rank-legend-row .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .el-swatch {
+    width: 7.5px;
+    height: 7.5px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .chart-legend-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 11px;
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+  .cl-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .cl-dot {
+    width: 7.5px;
+    height: 7.5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .cl-dot.team {
+    background: #94A3B8;
+    box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.22);
+  }
+  .cl-dot.char {
+    background: #FFE066;
+    box-shadow: 0 0 8px rgba(255, 224, 102, 0.45);
   }
 
   .bar-track {
@@ -773,15 +872,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       #B45309 8px
     );
   }
+  .bar-seg.el-seg {
+    background: var(--el-color, #94A3B8);
+    border-right: 1px solid rgba(9, 13, 20, 0.55);
+  }
+  .bar-seg.el-seg:last-child { border-right: none; }
 
   .char-stats {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    row-gap: 2px;
-    column-gap: 9px;
-    font-size: 12.4px;
+    flex-wrap: nowrap;
+    gap: 6px;
+    font-size: 11.4px;
     color: var(--text-secondary);
+    white-space: nowrap;
   }
   .char-stats span { cursor: help; }
   .char-stats strong { color: var(--text-primary); font-weight: 600; }
@@ -791,7 +895,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   .char-right {
     text-align: right;
-    min-width: 92px;
+    min-width: 74px;
   }
   .char-dmg {
     font-family: var(--font-display);
@@ -1160,12 +1264,17 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <div class="panel-head">
             <div>
               <h2 class="panel-title">Ranking de combatentes</h2>
-              <div class="panel-sub">Clique em um personagem para inspecionar feitiços e alvos</div>
+              <div class="panel-sub" id="rankLegend">
+                <span class="rank-legend-row">
+                  <span class="legend-item" title="Dano direto de feitiços e armas"><span class="swatch dir"></span>Direto</span>
+                  <span class="legend-item" title="Dano de invocações e clones com turno próprio"><span class="swatch inv"></span>Invocações</span>
+                  <span class="legend-item" title="Venenos, glifos, armadilhas, bombas, torres, Gãodra e sublimações"><span class="swatch ind"></span>Indireto</span>
+                </span>
+              </div>
             </div>
-            <div class="origin-legend">
-              <span class="legend-item" title="Dano direto de feitiços e armas"><span class="swatch dir"></span>Direto</span>
-              <span class="legend-item" title="Dano de invocações e clones com turno próprio"><span class="swatch inv"></span>Invocações</span>
-              <span class="legend-item" title="Venenos, glifos, armadilhas, bombas, torres, Gãodra e sublimações"><span class="swatch ind"></span>Indireto</span>
+            <div class="mini-seg">
+              <button id="btnBarOrigin" class="active" title="Exibe proporção Direto / Invocações / Indireto">Origem</button>
+              <button id="btnBarElements" title="Exibe proporção por elemento (Fogo, Água, Terra, Ar, Stasis, Luz)">Elementos</button>
             </div>
           </div>
           <div class="combatants-body" id="combatantsBody"></div>
@@ -1282,8 +1391,21 @@ let currentFightId = null;
 let selectedCharName = null;
 let activeFilter = "all";
 let searchQuery = "";
+let barMode = "origin";
 let chartMode = "burst";
 let drillTab = "skills";
+
+const BOSS_META = {
+  dungeon: { url: "/assets/boss/dungeon", label: "Chefe de Calabouço" },
+  ultimate: { url: "/assets/boss/ultimate", label: "Chefe Supremo" },
+  archmonster: { url: "/assets/boss/archmonster", label: "Arquimonstro" },
+};
+
+function bossIconHtml(kind, cls) {
+  const info = kind ? BOSS_META[kind] : null;
+  if (!info) return "";
+  return `<img class="${cls}" src="${info.url}" alt="${info.label}" title="${info.label}" onerror="this.style.display='none'" />`;
+}
 let selectMode = false;
 let selectedIds = new Set();
 let prefs = { ignore_training_dummy: false, ignored_monsters: [] };
@@ -1410,9 +1532,10 @@ function renderSidebar() {
     const checkHtml = selectMode
       ? `<span class="fi-check ${isChecked ? 'checked' : ''}">${isChecked ? '✓' : ''}</span>`
       : "";
+    const bossHtml = bossIconHtml(f.boss_kind, "boss-ico-side");
     div.innerHTML = `
       <div class="fi-head">
-        <div class="fi-title">${checkHtml}<span class="fi-id num">#${f.id}</span><span class="fi-title-text">${escHtml(f.display_title)}</span></div>
+        <div class="fi-title">${checkHtml}${bossHtml}<span class="fi-id num">#${f.id}</span><span class="fi-title-text">${escHtml(f.display_title)}</span></div>
         ${f.pinned ? '<span class="fi-pin" title="Combate fixado">★</span>' : ''}
       </div>
       <div class="fi-metrics num">
@@ -1490,7 +1613,23 @@ function renderMain() {
 function renderHeaderAndKpis(f) {
   const m = f.meta;
   document.getElementById("hdrNum").textContent = `#${f.id}`;
-  document.getElementById("hdrTitle").textContent = f.display_title;
+  const titleRow = document.querySelector(".fh-title-row");
+  const hdrTitle = document.getElementById("hdrTitle");
+  hdrTitle.textContent = f.display_title;
+  if (titleRow) {
+    const oldBoss = titleRow.querySelector(".boss-ico-head");
+    if (oldBoss) oldBoss.remove();
+    const info = f.boss_kind ? BOSS_META[f.boss_kind] : null;
+    if (info) {
+      const img = document.createElement("img");
+      img.className = "boss-ico-head";
+      img.src = info.url;
+      img.alt = info.label;
+      img.title = info.label;
+      img.onerror = () => { img.style.display = "none"; };
+      hdrTitle.insertAdjacentElement("beforebegin", img);
+    }
+  }
   document.getElementById("hdrMeta").innerHTML = `
     <span class="mode-text ${m.fight_type === 'PvP' ? 'pvp' : ''}">${escHtml(m.fight_type)}</span>
     <span class="sep">·</span>
@@ -1521,12 +1660,41 @@ function renderHeaderAndKpis(f) {
   document.getElementById("kpiCritSub").innerHTML = `<strong>${String(m.crit_rate_pct).replace('.', ',')}%</strong> crítico (${m.crit_casts}/${m.total_casts} lançamentos)`;
 }
 
+function renderRankLegend() {
+  document.getElementById("btnBarOrigin").className = barMode === "origin" ? "active" : "";
+  document.getElementById("btnBarElements").className = barMode === "elements" ? "active" : "";
+  const leg = document.getElementById("rankLegend");
+  if (!leg) return;
+  if (barMode === "elements") {
+    leg.innerHTML = `
+      <span class="rank-legend-row">
+        <span class="legend-item"><span class="el-swatch" style="background:var(--el-fogo)"></span>Fogo</span>
+        <span class="legend-item"><span class="el-swatch" style="background:var(--el-agua)"></span>Água</span>
+        <span class="legend-item"><span class="el-swatch" style="background:var(--el-terra)"></span>Terra</span>
+        <span class="legend-item"><span class="el-swatch" style="background:var(--el-ar)"></span>Ar</span>
+        <span class="legend-item"><span class="el-swatch" style="background:var(--el-stasis)"></span>Stasis</span>
+        <span class="legend-item"><span class="el-swatch" style="background:var(--el-luz)"></span>Luz</span>
+      </span>
+    `;
+  } else {
+    leg.innerHTML = `
+      <span class="rank-legend-row">
+        <span class="legend-item" title="Dano direto de feitiços e armas"><span class="swatch dir"></span>Direto</span>
+        <span class="legend-item" title="Dano de invocações e clones com turno próprio"><span class="swatch inv"></span>Invocações</span>
+        <span class="legend-item" title="Venenos, glifos, armadilhas, bombas, torres, Gãodra e sublimações"><span class="swatch ind"></span>Indireto</span>
+      </span>
+    `;
+  }
+}
+
 function renderCombatants(f) {
+  renderRankLegend();
   const body = document.getElementById("combatantsBody");
   body.innerHTML = "";
-  const maxDmg = Math.max(1, ...f.combatants.map(c => c.damage_total || 0));
+  const list = f.combatants || [];
+  const maxDmg = Math.max(1, ...list.map(c => c.damage_total || 0));
 
-  f.combatants.forEach((c, idx) => {
+  list.forEach((c, idx) => {
     const rank = idx + 1;
     const isSel = c.name === selectedCharName;
     const row = document.createElement("div");
@@ -1536,17 +1704,37 @@ function renderCombatants(f) {
       ? `<img class="avatar-img" src="/assets/avatar/${encodeURIComponent(c.breed_id)}" alt="${escHtml(c.class_name)}" onerror="this.style.display='none'" />`
       : `<div class="avatar-fallback">${escHtml((c.name || "?").slice(0, 2).toUpperCase())}</div>`;
 
-    const badges = (c.element_badges || []).map(b => {
+    const elemBadges = c.element_badges || [];
+    const badges = elemBadges.map((b, bIdx) => {
       const col = ELEM_COLORS[b.element] || "var(--el-neutro)";
       const tip = `${b.element}: ${fmtInt(b.damage)} de dano (${b.pct}% do dano do personagem)`;
-      return `<span class="elem-pill num" style="--el-color:${col}" title="${escHtml(tip)}">${escHtml(b.element)} ${b.pct}%</span>`;
+      const cls = bIdx === 0 ? "el-clean dom num" : "el-clean num";
+      return `<span class="${cls}" style="--el-color:${col}" title="${escHtml(tip)}"><span class="el-dot"></span>${escHtml(b.element)} ${b.pct}%</span>`;
     }).join("");
 
     const dTotal = c.damage_total || 0;
     const og = c.origins || {};
-    const dirW = dTotal > 0 ? ((og.direto || 0) / maxDmg) * 100 : 0;
-    const invW = dTotal > 0 ? ((og.invocacoes || 0) / maxDmg) * 100 : 0;
-    const indW = dTotal > 0 ? ((og.indireto || 0) / maxDmg) * 100 : 0;
+    let barHtml = "";
+    let barTip = "";
+    if (barMode === "elements" && dTotal > 0 && elemBadges.length > 0) {
+      const totalW = (dTotal / maxDmg) * 100;
+      barHtml = elemBadges.map(b => {
+        const col = ELEM_COLORS[b.element] || "var(--el-neutro)";
+        const segW = totalW * (b.pct / 100);
+        return segW > 0 ? `<div class="bar-seg el-seg" style="width:${segW.toFixed(2)}%;--el-color:${col}"></div>` : "";
+      }).join("");
+      barTip = elemBadges.map(b => `${b.element}: ${b.pct}% (${fmtInt(b.damage)})`).join(" · ");
+    } else {
+      const dirW = dTotal > 0 ? ((og.direto || 0) / maxDmg) * 100 : 0;
+      const invW = dTotal > 0 ? ((og.invocacoes || 0) / maxDmg) * 100 : 0;
+      const indW = dTotal > 0 ? ((og.indireto || 0) / maxDmg) * 100 : 0;
+      barHtml = `
+        ${dirW > 0 ? `<div class="bar-seg dir" style="width:${dirW.toFixed(2)}%"></div>` : ''}
+        ${invW > 0 ? `<div class="bar-seg inv" style="width:${invW.toFixed(2)}%"></div>` : ''}
+        ${indW > 0 ? `<div class="bar-seg ind" style="width:${indW.toFixed(2)}%"></div>` : ''}
+      `;
+      barTip = `Direto: ${fmtInt(og.direto || 0)} · Invocações: ${fmtInt(og.invocacoes || 0)} · Indireto: ${fmtInt(og.indireto || 0)}`;
+    }
 
     const ccPct = Math.round(c.crit_rate_pct || 0);
     const statParts = [
@@ -1566,7 +1754,6 @@ function renderCombatants(f) {
       statParts.push(`<span class="stat-rec" title="Total de dano sofrido pelo personagem nesta luta: ${fmtInt(c.received_total)}">-${fmtCompact(c.received_total)} sofrido</span>`);
     }
 
-    const barTip = `Direto: ${fmtInt(og.direto || 0)} · Invocações: ${fmtInt(og.invocacoes || 0)} · Indireto: ${fmtInt(og.indireto || 0)}`;
     row.innerHTML = `
       <div class="avatar-wrap">
         ${avHtml}
@@ -1578,11 +1765,7 @@ function renderCombatants(f) {
           <span class="char-class">${escHtml(c.class_name || '')}</span>
           <span class="elem-list">${badges}</span>
         </div>
-        <div class="bar-track" title="${escHtml(barTip)}">
-          ${dirW > 0 ? `<div class="bar-seg dir" style="width:${dirW.toFixed(2)}%"></div>` : ''}
-          ${invW > 0 ? `<div class="bar-seg inv" style="width:${invW.toFixed(2)}%"></div>` : ''}
-          ${indW > 0 ? `<div class="bar-seg ind" style="width:${indW.toFixed(2)}%"></div>` : ''}
-        </div>
+        <div class="bar-track" title="${escHtml(barTip)}">${barHtml}</div>
         <div class="char-stats num">${statParts.join("")}</div>
       </div>
       <div class="char-right num" title="Dano total causado na luta inteira: ${fmtInt(dTotal)} (${String(c.damage_share_pct).replace('.', ',')}% da equipe)">
@@ -1600,6 +1783,24 @@ function renderCombatants(f) {
   });
 }
 
+function smoothCurvePath(pts) {
+  if (!pts.length) return "";
+  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
 function renderChart(f) {
   document.getElementById("btnBurst").className = chartMode === "burst" ? "active" : "";
   document.getElementById("btnCumul").className = chartMode === "cumul" ? "active" : "";
@@ -1610,84 +1811,149 @@ function renderChart(f) {
     return;
   }
 
-  const selChar = f.combatants.find(c => c.name === selectedCharName);
-  document.getElementById("chartSub").textContent =
-    chartMode === "burst"
-      ? `Equipe (barra) e ${selChar ? selChar.name : 'líder'} (destaque dourado)`
-      : `Dano acumulado da equipe ao longo dos turnos`;
+  const selChar = f.combatants.find(c => c.name === selectedCharName) || f.combatants[0];
+  const isBurst = chartMode === "burst";
 
-  const W = 456, H = 186;
-  const padL = 56, padR = 26, padT = 24, padB = 28;
+  let runChar = 0;
+  const pointsData = series.map(t => {
+    const charTurn = selChar ? ((t.by_char && t.by_char[selChar.name]) || 0) : 0;
+    runChar += charTurn;
+    return {
+      turn: t.turn,
+      teamVal: isBurst ? t.total_damage : t.cumulative_damage,
+      charVal: isBurst ? charTurn : runChar,
+    };
+  });
+
+  let peakIdx = 0;
+  pointsData.forEach((p, idx) => {
+    if (p.teamVal > pointsData[peakIdx].teamVal) peakIdx = idx;
+  });
+
+  document.getElementById("chartSub").innerHTML = `
+    <span class="chart-legend-inline">
+      <span class="cl-item"><span class="cl-dot team"></span>Equipe</span>
+      ${selChar ? `<span class="cl-item"><span class="cl-dot char"></span>${escHtml(selChar.name)}</span>` : ''}
+    </span>
+  `;
+
+  const W = 456, H = 204;
+  const padL = 50, padR = 28, padT = 26, padB = 34;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
+  const baseY = padT + plotH;
 
-  const vals = series.map(t => chartMode === "burst" ? t.total_damage : t.cumulative_damage);
-  const maxVal = Math.max(1, ...vals) * 1.16;
+  const maxVal = Math.max(1, ...pointsData.map(p => p.teamVal)) * 1.18;
 
   let gridHtml = "";
   for (let i = 0; i <= 3; i++) {
     const y = padT + (plotH * i) / 3;
     const v = maxVal * (1 - i / 3);
     gridHtml += `
-      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-      <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#64748B" font-size="11" font-family="Inter, Segoe UI">${fmtCompact(v)}</text>
+      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}"
+            stroke="rgba(255,255,255,0.055)" stroke-width="1" />
+      <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end"
+            fill="#64748B" font-size="10.5" font-family="Inter, Segoe UI">${fmtCompact(v)}</text>
     `;
   }
 
+  const insetX = 20;
+  const usableW = Math.max(1, plotW - insetX * 2);
+  const xFor = (i) =>
+    pointsData.length === 1
+      ? padL + plotW / 2
+      : padL + insetX + (usableW * i) / (pointsData.length - 1);
+
+  const teamPts = pointsData.map((p, i) => ({
+    x: xFor(i),
+    y: Math.min(baseY, padT + plotH - (p.teamVal / maxVal) * plotH),
+    val: p.teamVal,
+    turn: p.turn,
+  }));
+  const charPts = pointsData.map((p, i) => ({
+    x: xFor(i),
+    y: Math.min(baseY, padT + plotH - (p.charVal / maxVal) * plotH),
+    val: p.charVal,
+    turn: p.turn,
+  }));
+
   let bodyHtml = "";
-  if (chartMode === "burst") {
-    const slotW = plotW / series.length;
-    const barW = Math.min(44, Math.max(16, slotW * 0.46));
-    series.forEach((t, i) => {
-      const cx = padL + slotW * i + slotW / 2;
-      const h = (t.total_damage / maxVal) * plotH;
-      const y = padT + plotH - h;
-      const selDmg = selChar ? (t.by_char[selChar.name] || 0) : 0;
-      const sh = (selDmg / maxVal) * plotH;
-      const sy = padT + plotH - sh;
-      bodyHtml += `
-        <rect x="${(cx - barW/2).toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(2, h).toFixed(1)}" rx="5" fill="#2A3950">
-          <title>Turno ${t.turn}: Equipe ${fmtInt(t.total_damage)}${selChar ? ` · ${selChar.name}: ${fmtInt(selDmg)}` : ''}</title>
-        </rect>
-        ${sh > 1 ? `<rect x="${(cx - barW/2).toFixed(1)}" y="${sy.toFixed(1)}" width="${barW.toFixed(1)}" height="${sh.toFixed(1)}" rx="5" fill="url(#goldGrad)" style="pointer-events:none" />` : ''}
-        <text x="${cx.toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" fill="#CBD5E1" font-size="11.5" font-weight="600" font-family="Inter, Segoe UI">${fmtCompact(t.total_damage)}</text>
-        <text x="${cx.toFixed(1)}" y="${H - 7}" text-anchor="middle" fill="#94A3B8" font-size="11.5" font-weight="600" font-family="Inter, Segoe UI">T${t.turn}</text>
-      `;
-    });
-  } else {
-    const insetX = 20;
-    const usableW = Math.max(1, plotW - insetX * 2);
-    const pts = series.map((t, i) => {
-      const x = series.length === 1 ? padL + plotW / 2 : padL + insetX + (usableW * i) / (series.length - 1);
-      const y = padT + plotH - (t.cumulative_damage / maxVal) * plotH;
-      return { x, y, t };
-    });
-    const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
-    const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
-    bodyHtml += `<path d="${areaPath}" fill="url(#areaGrad)" />`;
-    bodyHtml += `<path d="${linePath}" fill="none" stroke="#E4BA5E" stroke-width="2.5" stroke-linejoin="round" />`;
-    pts.forEach(p => {
-      bodyHtml += `
-        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#0E1520" stroke="#F6D889" stroke-width="2.2">
-          <title>Até T${p.t.turn}: ${fmtInt(p.t.cumulative_damage)}</title>
-        </circle>
-        <text x="${p.x.toFixed(1)}" y="${(p.y - 10).toFixed(1)}" text-anchor="middle" fill="#F1F5F9" font-size="11.5" font-weight="600" font-family="Inter, Segoe UI">${fmtCompact(p.t.cumulative_damage)}</text>
-        <text x="${p.x.toFixed(1)}" y="${H - 7}" text-anchor="middle" fill="#94A3B8" font-size="11.5" font-weight="600" font-family="Inter, Segoe UI">T${p.t.turn}</text>
-      `;
-    });
+
+  if (isBurst && teamPts[peakIdx] && teamPts.length > 1) {
+    const px = teamPts[peakIdx].x;
+    bodyHtml += `
+      <line x1="${px.toFixed(1)}" y1="${padT - 4}" x2="${px.toFixed(1)}" y2="${baseY}"
+            stroke="rgba(255, 224, 102, 0.28)" stroke-width="1.2" stroke-dasharray="3 3" />
+    `;
   }
+
+  if (teamPts.length >= 2) {
+    const tLine = smoothCurvePath(teamPts);
+    const tArea = `${tLine} L ${teamPts[teamPts.length - 1].x.toFixed(1)} ${baseY} L ${teamPts[0].x.toFixed(1)} ${baseY} Z`;
+    bodyHtml += `<path d="${tArea}" fill="url(#teamAreaGrad)" />`;
+    bodyHtml += `<path d="${tLine}" fill="none" stroke="#8FA4C2" stroke-width="2" stroke-linecap="round" />`;
+  } else if (teamPts.length === 1) {
+    const tp0 = teamPts[0];
+    bodyHtml += `<line x1="${tp0.x.toFixed(1)}" y1="${tp0.y.toFixed(1)}" x2="${tp0.x.toFixed(1)}" y2="${baseY}" stroke="rgba(143,164,194,0.45)" stroke-width="3" stroke-linecap="round" />`;
+  }
+
+  if (selChar && charPts.length >= 2) {
+    const cLine = smoothCurvePath(charPts);
+    const cArea = `${cLine} L ${charPts[charPts.length - 1].x.toFixed(1)} ${baseY} L ${charPts[0].x.toFixed(1)} ${baseY} Z`;
+    bodyHtml += `<path d="${cArea}" fill="url(#goldAreaGrad)" />`;
+    bodyHtml += `<path d="${cLine}" fill="none" stroke="#FFE066" stroke-width="2.5" stroke-linecap="round" filter="url(#goldGlow)" />`;
+  }
+
+  const denseTurns = teamPts.length > 9;
+  teamPts.forEach((tp, i) => {
+    const cp = charPts[i];
+    const isPeak = isBurst && i === peakIdx && teamPts.length > 1;
+    const tip = `Turno ${tp.turn}: Equipe ${fmtInt(tp.val)}${selChar ? ` · ${selChar.name}: ${fmtInt(cp.val)}` : ''}`;
+    const showTeamText = !denseTurns || isPeak || i === 0 || i === teamPts.length - 1 || (i % 2 === 0);
+
+    bodyHtml += `
+      <text x="${tp.x.toFixed(1)}" y="${H - 12}" text-anchor="middle"
+            fill="${isPeak ? '#FFE066' : '#94A3B8'}" font-size="${denseTurns ? '10' : '11.5'}" font-weight="${isPeak ? '700' : '600'}"
+            font-family="Inter, Segoe UI">T${tp.turn}${isPeak ? ' ★' : ''}</text>
+    `;
+
+    bodyHtml += `
+      ${isPeak ? `<circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="8" fill="rgba(255,224,102,0.14)" />` : ''}
+      <circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="${isPeak ? 4.4 : 3.6}"
+              fill="#0D1420" stroke="${isPeak ? '#F8FAFC' : '#94A3B8'}" stroke-width="2">
+        <title>${escHtml(tip)}</title>
+      </circle>
+      ${showTeamText ? `<text x="${tp.x.toFixed(1)}" y="${(tp.y - 10).toFixed(1)}" text-anchor="middle" fill="${isPeak ? '#F8FAFC' : '#CBD5E1'}" font-size="${denseTurns ? '10' : '11.5'}" font-weight="${isPeak ? '700' : '600'}" style="paint-order:stroke;stroke:#0D1420;stroke-width:3.5px;stroke-linejoin:round;" font-family="Inter, Segoe UI">${fmtCompact(tp.val)}</text>` : ''}
+    `;
+
+    if (selChar) {
+      const verticalGap = cp.y - tp.y;
+      const showCharLbl = !denseTurns && verticalGap >= 20;
+      const charLblY = Math.min(baseY - 4, cp.y + 17);
+      bodyHtml += `
+        <circle cx="${cp.x.toFixed(1)}" cy="${cp.y.toFixed(1)}" r="4.2"
+                fill="#0D1420" stroke="#FFE066" stroke-width="2.2">
+          <title>${escHtml(tip)}</title>
+        </circle>
+        ${showCharLbl ? `<text x="${cp.x.toFixed(1)}" y="${charLblY.toFixed(1)}" text-anchor="middle" fill="#FFE066" font-size="10.8" font-weight="700" style="paint-order:stroke;stroke:#0D1420;stroke-width:4px;stroke-linejoin:round;" font-family="Inter, Segoe UI">${fmtCompact(cp.val)}</text>` : ''}
+      `;
+    }
+  });
 
   wrap.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
       <defs>
-        <linearGradient id="goldGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#F6D889" />
-          <stop offset="100%" stop-color="#C99636" />
+        <linearGradient id="teamAreaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="rgba(148, 163, 184, 0.24)" />
+          <stop offset="100%" stop-color="rgba(148, 163, 184, 0.01)" />
         </linearGradient>
-        <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="rgba(228,186,94,0.28)" />
-          <stop offset="100%" stop-color="rgba(228,186,94,0.01)" />
+        <linearGradient id="goldAreaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="rgba(255, 224, 102, 0.26)" />
+          <stop offset="100%" stop-color="rgba(255, 224, 102, 0.02)" />
         </linearGradient>
+        <filter id="goldGlow" x="-10%" y="-20%" width="120%" height="140%">
+          <feDropShadow dx="0" dy="0" stdDeviation="2.2" flood-color="#FFE066" flood-opacity="0.38" />
+        </filter>
       </defs>
       ${gridHtml}
       ${bodyHtml}
@@ -1874,6 +2140,8 @@ document.getElementById("deleteConfirm").onclick = async () => {
   await loadFights();
 };
 
+document.getElementById("btnBarOrigin").onclick = () => { barMode = "origin"; if (currentFight) renderCombatants(currentFight); else renderRankLegend(); };
+document.getElementById("btnBarElements").onclick = () => { barMode = "elements"; if (currentFight) renderCombatants(currentFight); else renderRankLegend(); };
 document.getElementById("btnBurst").onclick = () => { chartMode = "burst"; if (currentFight) renderChart(currentFight); };
 document.getElementById("btnCumul").onclick = () => { chartMode = "cumul"; if (currentFight) renderChart(currentFight); };
 document.getElementById("btnTabSkills").onclick = () => { drillTab = "skills"; if (currentFight) renderDrilldown(currentFight); };
@@ -2017,6 +2285,22 @@ class DashboardServer:
                         av_path = os.path.join(srv.base_dir, "avatares", fname)
                         if os.path.isfile(av_path):
                             with open(av_path, "rb") as f:
+                                self._send_bytes(f.read(), "image/png")
+                            return
+                    self._send_bytes(b"", "image/png", status=404)
+                    return
+
+                if path.startswith("/assets/boss/"):
+                    kind = urllib.parse.unquote(path.rsplit("/", 1)[-1]).strip().lower()
+                    fname = {
+                        "dungeon": "ui_boss_dungeon.png",
+                        "ultimate": "ui_boss_ultimate.png",
+                        "archmonster": "ui_boss_archmonster.png",
+                    }.get(kind)
+                    if fname:
+                        boss_path = os.path.join(srv.base_dir, "icones_magias", fname)
+                        if os.path.isfile(boss_path):
+                            with open(boss_path, "rb") as f:
                                 self._send_bytes(f.read(), "image/png")
                             return
                     self._send_bytes(b"", "image/png", status=404)

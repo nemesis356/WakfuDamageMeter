@@ -13,14 +13,152 @@ Regras de projeto respeitadas:
 from contextlib import contextmanager
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
+import unicodedata
 
 HISTORY_DB_FILENAME = "historico_combates.db"
 MAX_UNPINNED_FIGHTS = 100
 HISTORY_SCHEMA_VERSION = 1
 TRAINING_DUMMY_TITLES = frozenset({"rolha de poço", "rolha de poco", "grande saco de batatas"})
+
+# Catálogo offline PT-BR de Chefes Supremos e Chefes de Calabouço do Wakfu
+# (nomes normalizados sem acento e em minúsculas; usa casamento por frase/palavra inteira para evitar falsos positivos).
+ULTIMATE_BOSS_PATTERNS = (
+    "excarnus",
+    "milkar",
+    "amilkar",
+    "corvo negro",
+    "magmog",
+    "dragao-porco",
+    "dragao porco",
+    "garra de aco",
+    "bico de aco",
+    "nogord",
+    "ogrest",
+    "neo-ogrest",
+    "kali",
+    "rushu",
+    "neo-rushu",
+    "toross",
+    "neo-toross",
+    "nox",
+    "noximilien",
+    "neo-nox",
+    "cire momore",
+)
+
+DUNGEON_BOSS_PATTERNS = (
+    # Chefes clássicos / Astrub / Nações / Ilhas intermediárias
+    "papatudo real",
+    "tofu real",
+    "javali real",
+    "smagador real",
+    "gelatina real",
+    "blop real",
+    "dragoperu real",
+    "papa-mosca real",
+    "caranguejo real",
+    "escarafolha real",
+    "shin larva",
+    "bworka",
+    "mulobo",
+    "abraknideo ancestral",
+    "vampyro",
+    "conde wagnar",
+    "corvo-chefe",
+    "rato preto",
+    "rato branco",
+    "wa wabbit",
+    "kralamor",
+    "missiz frizz",
+    "conde traspafrent",
+    "harebourg",
+    "sylarg",
+    "nileza",
+    "klime",
+    "sombra",
+    "mestre corvo",
+    "sr. miaw",
+    "espetor",
+    "tormentor",
+    "baleia",
+    "capitao chafer",
+    "rei chafer",
+    "chafer lancero",
+    "rainha dos ladroes",
+    "rei nidas",
+    "vertox",
+    "mallox",
+    "baleiabot",
+    # Moon / Zinit / Dimensões / Endgame (171-245)
+    "krokosch",
+    "kanniball ebil",
+    "tropikos",
+    "pandora",
+    "minibulia",
+    "sor'hon",
+    "sorhon",
+    "senhor da chama",
+    "tundrazor",
+    "razortempo",
+    "badgerox",
+    "dathura",
+    "founoroshi",
+    "tal kasha",
+    "mestre da bruma",
+    "guardiao das nevoas",
+)
+
+
+def _norm_boss_text(text: str) -> str:
+    s = unicodedata.normalize("NFKD", str(text or ""))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _matches_boss_pattern(norm_name: str, pattern: str) -> bool:
+    if not norm_name or not pattern:
+        return False
+    if norm_name == pattern:
+        return True
+    return re.search(rf"(?<![a-z0-9]){re.escape(pattern)}(?![a-z0-9])", norm_name) is not None
+
+
+def classify_boss_kind(
+    title: str = "",
+    enemies_text: str = "",
+    enemies: list | tuple | None = None,
+) -> str | None:
+    """Classifica o combate como 'ultimate' (Chefe Supremo), 'dungeon' (Chefe de Calabouço) ou None.
+
+    Estrutura já preparada para 'archmonster' assim que o ícone oficial for adicionado.
+    """
+    candidates = []
+    if title:
+        candidates.append(title)
+    if enemies:
+        candidates.extend(enemies)
+    if enemies_text:
+        candidates.extend(e.strip() for e in str(enemies_text).split(",") if e.strip())
+
+    norm_candidates = [_norm_boss_text(c) for c in candidates if str(c or "").strip()]
+    if not norm_candidates:
+        return None
+
+    for cand in norm_candidates:
+        for pat in ULTIMATE_BOSS_PATTERNS:
+            if _matches_boss_pattern(cand, pat):
+                return "ultimate"
+
+    for cand in norm_candidates:
+        for pat in DUNGEON_BOSS_PATTERNS:
+            if _matches_boss_pattern(cand, pat):
+                return "dungeon"
+
+    return None
 
 
 def should_ignore_record(
@@ -640,6 +778,10 @@ class CombatHistoryStore:
                     item["pinned"] = bool(item["pinned"])
                     item["display_title"] = item["custom_title"] or item["title"]
                     item["allies"] = [a.strip() for a in (item["allies_text"] or "").split(",") if a.strip()]
+                    item["boss_kind"] = classify_boss_kind(
+                        title=item.get("title") or "",
+                        enemies_text=item.get("enemies_text") or "",
+                    )
                     result.append(item)
                 return result
 
@@ -650,11 +792,18 @@ class CombatHistoryStore:
                 if row is None:
                     return None
                 payload = json.loads(row["payload_json"])
+                meta = payload.get("meta") or {}
+                boss_kind = classify_boss_kind(
+                    title=row["title"] or "",
+                    enemies_text=row["enemies_text"] or "",
+                    enemies=meta.get("enemies"),
+                )
                 return {
                     "id": int(row["id"]),
                     "pinned": bool(row["pinned"]),
                     "custom_title": row["custom_title"],
                     "display_title": row["custom_title"] or row["title"],
+                    "boss_kind": boss_kind,
                     **payload,
                 }
 
