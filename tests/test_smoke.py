@@ -592,7 +592,38 @@ def test_historico_combates(wdm):
         r2 = store2.list_fights(pinned_only=True)
         assert len(r2) == 1 and r2[0]["display_title"] == "Calabouço Tortumulto S21"
 
-    print("[PASS] 7. Motor Etapa 1 (Elementos %/Origens/Crítico/MaxHit/Duração) + SQLite historico_combates (limite 100) OK")
+    # Valida regras empíricas do Guia de Danos Indiretos 1.93 (exceções diretas vs mecanismos/efeitos indiretos)
+    fs_g = wdm.FightState()
+    fs_g.process_line("INFO 14:10:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:00,100 - [_FL_] fightId=8888 HeroCra breed : 9 [201] isControlledByAI=false", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:00,100 - [_FL_] fightId=8888 HeroXel breed : 5 [202] isControlledByAI=false", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:00,100 - [_FL_] fightId=8888 HeroSteam2 breed : 16 [203] isControlledByAI=false", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:00,100 - [_FL_] fightId=8888 HeroRoub2 breed : 13 [204] isControlledByAI=false", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:00,100 - [_FL_] fightId=8888 MobG breed : 4500 [999] isControlledByAI=true", suppress_callbacks=True)
+    # Cra: Baliza de Destruição (p. 66) -> DIRETO
+    fs_g.process_line("INFO 14:10:01,000 - [Registro de Lutas] HeroCra lança Flecha Ardente.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:01,050 - [Registro de Lutas] MobG: -2.000 PV (Fogo) (Baliza de Destruição)", suppress_callbacks=True)
+    # Xelor: Distorção (p. 6) -> DIRETO; Engrenagem (p. 59) -> INDIRETO
+    fs_g.process_line("INFO 14:10:02,000 - [Registro de Lutas] HeroXel lança Desincronização.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:02,050 - [Registro de Lutas] MobG: -1.500 PV (Luz) (Fogo) (Distorção)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:02,100 - [Registro de Lutas] MobG: -3.500 PV (Luz) (Fogo) (Engrenagem)", suppress_callbacks=True)
+    # Steamer: Passiva Ativação lançando Torre direto (p. 67) -> DIRETO; Torre disparando Tiro de Alinhamento (p. 54) -> INDIRETO
+    fs_g.process_line("INFO 14:10:03,000 - [Registro de Lutas] HeroSteam2 lança Torre.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:03,050 - [Registro de Lutas] MobG: -1.000 PV (Fogo)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:03,100 - [Registro de Lutas] HeroSteam2: Invoca uma Torre", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:03,200 - [Registro de Lutas] Torre lança Tiro de Alinhamento.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:03,250 - [Registro de Lutas] MobG: -4.000 PV (Stasis)", suppress_callbacks=True)
+    # Ladino: Adaga Bumerangue (direto) + Retorno da Adaga (p. 43 -> INDIRETO)
+    fs_g.process_line("INFO 14:10:04,000 - [Registro de Lutas] HeroRoub2 lança Adaga Bumerangue.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:04,050 - [Registro de Lutas] MobG: -3.000 PV (Terra)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:04,060 - [Registro de Lutas] MobG: -800 PV (Terra) (Retorno da Adaga)", suppress_callbacks=True)
+    sg = fs_g.snapshot()
+    assert sg["origin_damage"]["HeroCra"] == {"direto": 2000, "invocacoes": 0, "indireto": 0}, f"Cra Baliza deve ser direto: {sg['origin_damage']['HeroCra']}"
+    assert sg["origin_damage"]["HeroXel"] == {"direto": 1500, "invocacoes": 0, "indireto": 3500}, f"Xelor Distorção/Engrenagem incorreto: {sg['origin_damage']['HeroXel']}"
+    assert sg["origin_damage"]["HeroSteam2"] == {"direto": 1000, "invocacoes": 0, "indireto": 4000}, f"Steamer Ativação/Torre incorreto: {sg['origin_damage']['HeroSteam2']}"
+    assert sg["origin_damage"]["HeroRoub2"] == {"direto": 3000, "invocacoes": 0, "indireto": 800}, f"Ladino Retorno da Adaga incorreto: {sg['origin_damage']['HeroRoub2']}"
+
+    print("[PASS] 7. Motor Etapa 1 (Elementos %/Origens Guia 1.93/Crítico/MaxHit/Duração) + SQLite historico_combates (limite 100) OK")
 
 
 def main():

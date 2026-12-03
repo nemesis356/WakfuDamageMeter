@@ -127,8 +127,50 @@ STEAMER_TOWERS = frozenset({
     "Torre", "Torre Steamer", "Torreta", "Torrella", "Torre de Stasis",
 })
 
-# Mecanismos cujo dano no Wakfu é oficialmente indireto (nunca entra como "invocacoes")
-INDIRECT_MECHANISM_NAMES = ROUBLARD_BOMBS | STEAMER_TOWERS
+STEAMER_TOWER_SPELLS = frozenset({
+    "Tiro de Alinhamento", "Tiro de Destruição",
+})
+
+XELOR_MECHANISMS = frozenset({
+    "Engrenagem", "Roda Dentada", "Sinistro", "Mostrador",
+})
+
+# Mecanismos sem turno próprio cujo dano no Wakfu é oficialmente Indireto (Guia 1.93)
+INDIRECT_MECHANISM_NAMES = ROUBLARD_BOMBS | STEAMER_TOWERS | XELOR_MECHANISMS
+
+# Exceções explicitamente DIRETAS no Wakfu (Guia 1.93: Balizas Cra p.66, Distorção Xelor p.6, Cataclismo Elio p.6, Cinetose Sacrier p.7)
+EXPLICIT_DIRECT_TAGS = frozenset({
+    "Baliza de Destruição", "Baliza de Contato", "Baliza de Alinhamento",
+    "Distorção", "Cataclismo", "Cinetose",
+})
+
+# Efeitos, estados, glifos, armadilhas, colisões e sublimações sempre INDIRETOS (Guia 1.93)
+ALWAYS_INDIRECT_TAGS = frozenset({
+    "Flamejante",
+    "Felintuição", "Glifo Felintuição",
+    "Rastro de Wakfu",
+    "Propagador", "Propagador Postergado", "Marca Dessade", "Marca Eting",
+    "Colisões Dolorosas", "Gangrena",
+    "Glifo", "Glifo Flamejante", "Glifo Fluvial", "Glifo Terrestre", "Escudo Magma",
+    "Fratura", "Canino", "Glifo Canino", "Faro", "Força Sábia",
+    "Retorno da Adaga", "Pérfida Lâmina", "Tiro Surpresa", "Tétano",
+    "Muro de Pólvora", "Glifo Muro de Pólvora",
+    "Aura Lunar", "Influência Lunar", "Veneno PA", "Veneno PM", "Sangramento",
+    "Cianose",
+    "Toxinas", "Amaldiçoado", "Intoxicado",
+    "Hemofilia", "Hemorragia", "Marca Letal",
+    "Armadilha de Silêncio", "Armadilha de Laceração", "Armadilha de Névoa",
+    "Armadilha de Repulsão", "Armadilha de Atração", "Armadilha de Teletransporte",
+    "Armadilha de Emboscada", "Armadilha de Repulsão II", "Armadilha de Atração II",
+    "Armadilha de Teletransporte II", "Armadilha surpresa!", "Armadição",
+    "Glifo Flambado", "Rodas Quentes",
+    "Danos de colisão", "Danos de Colisão", "Colisão", "Colisão!", "Empurrões Violentos",
+    "Presságios Violentos", "Hora Atual", "Murchidão",
+    "Perdido",
+    "Contra-Ataque", "Contra-ataque", "Propagação", "Ruptura Violenta",
+    "Arma de Luz", "Casco", "Represália", "Espinhos", "Postura de Contra-ataque",
+})
+INDIRECT_TAG_PATTERNS_RE = re.compile(r"^(?:Terremoto\s+n[íi]vel\s+.+|Glifo\s+.+)$", re.IGNORECASE)
 
 SRAM_DOUBLES = frozenset({
     "Dublê", "Dublê Sram", "Duble", "Duble Sram", "Double", "Double Sram"
@@ -141,11 +183,10 @@ ZOBAL_CLONES = frozenset({
 
 SPECIAL_SUMMON_NAMES = ROUBLARD_BOMBS | SRAM_DOUBLES | ZOBAL_CLONES
 SUMMON_OR_CLONE_TAGS = SRAM_DOUBLES | ZOBAL_CLONES | frozenset({
-    "Microbot", "Awaw", "Ladinobot",
-    "Baliza de Destruição", "Baliza de Contato", "Baliza de Alinhamento",
-    "Engrenagem", "Sinistro", "Mostrador", "Miaw", "Miaw Negro",
+    "Awaw", "Ladinobot", "Miaw", "Miaw Negro",
     "Boneca", "Boneca Bloqueadora", "Boneca Inflável", "Boneca Sacrificial",
-    "Boneca Louca", "Boneca Gulosa", "Coelho", "Papatudo",
+    "Boneca Louca", "Boneca Gulosa", "A Louca", "A Bloqueadora", "A Inflável",
+    "A Sacrificial", "A Gulosa", "Coelho", "Papatudo",
 })
 DAMAGE_ELEMENT_MAP = {
     "fogo": "Fogo",
@@ -269,21 +310,29 @@ def _is_ignored_tag(tag: str) -> bool:
 INDEPENDENT_TRIGGER_TAGS = frozenset({
     # Sublimações de dano ativo / reflexo / estado ofensivo
     "Ruptura Violenta", "Contra-Ataque", "Contra-ataque", "Propagação",
-    "Represália", "Casco", "Pegando Fogo", "Aura de Chamas",
+    "Arma de Luz", "Represália", "Casco", "Pegando Fogo", "Aura de Chamas",
     "Arrogância", "Loucura Vampírica", "Espinhos",
-    # Estados indiretos / venenos / sangramentos / queimaduras
+    # Estados indiretos / venenos / sangramentos / queimaduras (Guia 1.93)
     "Hemorragia", "Hemofilia", "Flamejante", "Conflagração", "Toxinas", "Tetatoxina",
+    "Amaldiçoado", "Intoxicado", "Fratura", "Gangrena", "Escudo Magma",
+    "Propagador", "Propagador Postergado", "Tiro Surpresa", "Aura Lunar", "Influência Lunar",
     "Tétano", "Sangramento", "Envenenamento", "Briga Feia", "Cianose",
     "Dissolução", "Faro", "Força Sábia", "Veneno PA", "Veneno PM",
     "Veneno Fulminante", "Solas Ardentes", "Cuspe Ardente", "Ferido",
-    "Distorção", "Gelo Temporal", "Engrenagem", "Sinistro",
+    "Distorção", "Gelo Temporal", "Engrenagem", "Roda Dentada", "Sinistro",
+    "Relógio", "Ampulheta", "Presságios Violentos", "Murchidão",
     "Enjoo de Movimento", "Queimador de Wakfu", "Postura de Contra-ataque",
     "Armadição", "Pêndulos Acertados",
     # Marcas, glifos, armadilhas, balizas, invocações e réplicas
     "Marca Mille", "Marca Devolta", "Marca Letal", "Marca de Wakfu",
-    "Espinhosa", "Glifo", "Glifo Flamejante",
+    "Marca Dessade", "Marca Eting", "Espinhosa",
+    "Glifo", "Glifo Flamejante", "Glifo Fluvial", "Glifo Terrestre",
+    "Glifo Felintuição", "Felintuição", "Rastro de Wakfu", "Glifo Canino",
+    "Muro de Pólvora", "Glifo Muro de Pólvora", "Glifo Flambado", "Rodas Quentes",
     "Baliza de Destruição", "Baliza de Contato", "Baliza de Alinhamento",
-    "Torre", "Microbot", "Awaw", "Ladinobot", "Portal",
+    "Torre", "Tiro de Alinhamento", "Tiro de Destruição",
+    "Microbot", "Awaw", "Ladinobot", "Portal",
+    "Armadilha de Silêncio", "Armadilha de Laceração", "Armadilha de Névoa",
     "Armadilha de Repulsão", "Armadilha de Atração", "Armadilha de Teletransporte",
     "Armadilha de Emboscada", "Armadilha de Repulsão II", "Armadilha de Atração II",
     "Armadilha de Teletransporte II", "Armadilha surpresa!",
@@ -1223,15 +1272,46 @@ class FightState:
                                 elem = _extract_damage_element(tag_list)
                                 self.element_damage[caster][elem] += amount
 
-                                # Origem do dano: Direto / Invocações (summons e clones) / Indireto (DoTs, Bombas do Ladino, Torres do Steamer, glifos, armadilhas, reflexos)
+                                # Origem do dano (Guia Empírico 1.93): Direto / Invocações (summons e clones) / Indireto
+                                is_explicit_direct = (
+                                    skill_name in EXPLICIT_DIRECT_TAGS
+                                    or any(t in EXPLICIT_DIRECT_TAGS for t in tag_list)
+                                    or (
+                                        is_direct_cast
+                                        and skill_name == "Torre"
+                                        and (not self.active_raw_caster or self.active_raw_caster == caster)
+                                        and raw_caster_for_pv == caster
+                                    )
+                                )
                                 is_indirect_mechanism = (
-                                    skill_name in INDIRECT_MECHANISM_NAMES
-                                    or raw_caster_for_pv in INDIRECT_MECHANISM_NAMES
-                                    or (is_direct_cast and self.active_raw_caster in INDIRECT_MECHANISM_NAMES)
-                                    or any(t in INDIRECT_MECHANISM_NAMES for t in special_tags)
+                                    not is_explicit_direct
+                                    and (
+                                        skill_name in INDIRECT_MECHANISM_NAMES
+                                        or skill_name in STEAMER_TOWER_SPELLS
+                                        or raw_caster_for_pv in INDIRECT_MECHANISM_NAMES
+                                        or (is_direct_cast and self.active_raw_caster in INDIRECT_MECHANISM_NAMES)
+                                        or any(t in INDIRECT_MECHANISM_NAMES for t in special_tags)
+                                    )
+                                )
+                                is_elio_raiva = (
+                                    self.character_class.get(caster) in ("17", "18")
+                                    and (skill_name == "Raiva" or any(t == "Raiva" for t in tag_list))
+                                )
+                                is_indirect_effect_tag = (
+                                    not is_explicit_direct
+                                    and (
+                                        skill_name in ALWAYS_INDIRECT_TAGS
+                                        or is_elio_raiva
+                                        or any(
+                                            (t in ALWAYS_INDIRECT_TAGS or bool(INDIRECT_TAG_PATTERNS_RE.match(t)))
+                                            for t in tag_list
+                                        )
+                                    )
                                 )
                                 is_from_summon_or_clone = (
-                                    not is_indirect_mechanism
+                                    not is_explicit_direct
+                                    and not is_indirect_mechanism
+                                    and not is_indirect_effect_tag
                                     and (
                                         (is_direct_cast and bool(self.active_raw_caster) and self.active_raw_caster != caster)
                                         or (
@@ -1241,7 +1321,9 @@ class FightState:
                                         or (skill_name in self.summon_owner or skill_name in SUMMON_OR_CLONE_TAGS)
                                     )
                                 )
-                                if is_indirect_mechanism:
+                                if is_explicit_direct:
+                                    origin = "direto"
+                                elif is_indirect_mechanism or is_indirect_effect_tag:
                                     origin = "indireto"
                                 elif is_from_summon_or_clone:
                                     origin = "invocacoes"
