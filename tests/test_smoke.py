@@ -625,27 +625,38 @@ def test_historico_combates(wdm):
     fs_g.process_line("INFO 14:10:04,000 - [Registro de Lutas] HeroRoub2 lança Adaga Bumerangue.", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:04,050 - [Registro de Lutas] MobG: -3.000 PV (Terra)", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:04,060 - [Registro de Lutas] MobG: -800 PV (Terra) (Retorno da Adaga)", suppress_callbacks=True)
-    # Beléfone: Hidrólise (direto) + Gãodra (INDIRETO) + Glifo Hidrólise pós-turno (INDIRETO)
+    # Beléfone (Guia 1.94/1.94.1): Hidrólise (direto) + Drosera (direto) + Chuvarada (direto + colisão indireto)
+    # + Gãodra (INDIRETO) + Lúmen (INDIRETO Luz) + Glifo Hidrólise pós-turno (INDIRETO)
     fs_g.process_line("INFO 14:10:04,500 - [_FL_] fightId=8888 HeroBel breed : 20 [205] isControlledByAI=false", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:05,000 - [Registro de Lutas] HeroBel lança Gãodra.", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:05,100 - [Registro de Lutas] HeroBel: Gãodra (Nív. 200)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,150 - [Registro de Lutas] HeroBel lança Lúmen.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,160 - [Registro de Lutas] MobG: Lúmen (Nív. 200)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,180 - [Registro de Lutas] HeroBel lança Drosera.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,185 - [Registro de Lutas] MobG: -5.000 PV (Água)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,190 - [Registro de Lutas] HeroBel lança Chuvarada.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,192 - [Registro de Lutas] MobG: -3.000 PV (Água)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,195 - [Registro de Lutas] MobG: -1.500 PV (Neutro) (Danos de colisão)", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:05,200 - [Registro de Lutas] HeroBel lança Hidrólise.", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:05,210 - [Registro de Lutas] HeroBel: Coloca o Glifo Hidrólise", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:05,220 - [Registro de Lutas] MobG: -17.000 PV (Água)", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:05,230 - [Registro de Lutas] MobG: -7.000 PV (Água) (Gãodra)", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:05,900 - [Registro de Lutas] 60 segundos adiados para o turno seguinte.", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:06,000 - [Registro de Lutas] MobG: -12.000 PV (Água)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:06,050 - [Registro de Lutas] MobG: -4.500 PV (Luz) (Lúmen)", suppress_callbacks=True)
     sg = fs_g.snapshot()
     assert sg["origin_damage"]["HeroCra"] == {"direto": 2000, "invocacoes": 0, "indireto": 0}, f"Cra Baliza deve ser direto: {sg['origin_damage']['HeroCra']}"
     assert sg["origin_damage"]["HeroXel"] == {"direto": 1500, "invocacoes": 0, "indireto": 3500}, f"Xelor Distorção/Engrenagem incorreto: {sg['origin_damage']['HeroXel']}"
     assert sg["origin_damage"]["HeroSteam2"] == {"direto": 1000, "invocacoes": 0, "indireto": 4000}, f"Steamer Ativação/Torre incorreto: {sg['origin_damage']['HeroSteam2']}"
     assert sg["origin_damage"]["HeroRoub2"] == {"direto": 3000, "invocacoes": 0, "indireto": 800}, f"Ladino Retorno da Adaga incorreto: {sg['origin_damage']['HeroRoub2']}"
-    assert sg["origin_damage"]["HeroBel"] == {"direto": 17000, "invocacoes": 0, "indireto": 19000}, f"Beléfone Gãodra/Glifo Hidrólise incorreto: {sg['origin_damage']['HeroBel']}"
+    assert sg["origin_damage"]["HeroBel"] == {"direto": 25000, "invocacoes": 0, "indireto": 25000}, f"Beléfone 1.94 incorreto: {sg['origin_damage']['HeroBel']}"
+    assert sg["skill_damage"]["HeroBel"][1].get("Lúmen") == 4500, f"Lúmen não atribuído ao Beléfone: {sg['skill_damage']['HeroBel']}"
 
     # Regressão BUG-005 (Glifo Hidrólise não roubado por outro aliado) + BUG-006 (ícone Intoxicado) + BUG-007 (main_enemy prioriza chefe inicial sobre Rocha)
     with open(os.path.join(REPO_DIR, "skill_icons.json"), "r", encoding="utf-8") as f:
         sicons = json.load(f)
     assert sicons.get("Intoxicado") == "st_poison_air.png", "BUG-006: ícone de Intoxicado ausente!"
+    assert sicons.get("Glifo Hidrólise") == "sp_8649.png", "Ícone de Glifo Hidrólise ausente!"
 
     fs_reg = wdm.FightState()
     fs_reg.process_line("INFO 15:00:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
