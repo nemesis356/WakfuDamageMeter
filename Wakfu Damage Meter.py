@@ -167,6 +167,8 @@ ALWAYS_INDIRECT_TAGS = frozenset({
     "Danos de colisão", "Danos de Colisão", "Colisão", "Colisão!", "Empurrões Violentos",
     "Presságios Violentos", "Hora Atual", "Murchidão",
     "Perdido",
+    # Beléfone (testado in-game: dano extra da Belaura com Gãodra + Glifo Hidrólise)
+    "Gãodra", "Glifo Hidrólise",
     "Contra-Ataque", "Contra-ataque", "Propagação", "Ruptura Violenta",
     "Arma de Luz", "Casco", "Represália", "Espinhos", "Postura de Contra-ataque",
 })
@@ -315,6 +317,7 @@ INDEPENDENT_TRIGGER_TAGS = frozenset({
     # Estados indiretos / venenos / sangramentos / queimaduras (Guia 1.93)
     "Hemorragia", "Hemofilia", "Flamejante", "Conflagração", "Toxinas", "Tetatoxina",
     "Amaldiçoado", "Intoxicado", "Fratura", "Gangrena", "Escudo Magma",
+    "Gãodra", "Glifo Hidrólise",
     "Propagador", "Propagador Postergado", "Tiro Surpresa", "Aura Lunar", "Influência Lunar",
     "Tétano", "Sangramento", "Envenenamento", "Briga Feia", "Cianose",
     "Dissolução", "Faro", "Força Sábia", "Veneno PA", "Veneno PM",
