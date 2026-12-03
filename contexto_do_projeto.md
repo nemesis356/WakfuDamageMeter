@@ -127,8 +127,8 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 ## 5. Pendências Atuais e Exatamente Onde Paramamos
 
 ### Estado Atual
-* **Versão pronta em `develop`:** `v1.7.4.0` — Escala independente de `75%` a `150%` (passo de `5%`) para **Modo Foco (direita)**, **Barra Lateral de Equipe (esquerda)** e **Modo Padrão**, com sliders dourados adaptativos nas Configurações e auditoria AST permanente em `tests/test_smoke.py`.
+* **Versão atual (`main`, `develop` e tag `v1.7.4.0`):** `v1.7.4.0` — Escala independente de `75%` a `150%` (passo de `5%`) para **Modo Foco (direita)**, **Barra Lateral de Equipe (esquerda)** e **Modo Padrão**, com sliders dourados adaptativos nas Configurações e auditoria AST permanente em `tests/test_smoke.py`.
 * **Deploy e Auto-Updater 100% automatizados:** GitHub Actions (`ci.yml` + `release.yml`) e Secret `UPDATER_REPO_TOKEN` ativos.
 
 ### Pendências Imediatas (Ação do Desenvolvedor)
-* Quando quiser publicar a `v1.7.4.0` (que já inclui também as correções da `v1.7.3.1`), fazer o merge `develop → main` + tag `v1.7.4.0`.
+* **Nenhuma pendência aberta.** Projeto estável em `v1.7.4.0` (próxima grande evolução em estudo: Dashboard interativo pós-combate na `v2.0.0.0`).
