@@ -20,6 +20,9 @@ skills-lock.json
 # Arquivos locais / pessoais gerados em runtime
 wakfu_damage_meter_config.json
 historico_danos.json
+historico_combates.db
+historico_combates.db-wal
+historico_combates.db-shm
 Wakfu_Historico_De_Danos.xlsx
 ~temp_*
 atualizador_ninja.bat

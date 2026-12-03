@@ -46,10 +46,21 @@ except Exception:
     HAS_MONOCONTA = False
 
 from janela_configuracoes import open_settings_window
+from historico_combates import (
+    CombatHistoryStore,
+    HISTORY_DB_FILENAME,
+    build_combat_record_from_snapshot,
+    load_dashboard_prefs,
+    should_ignore_record,
+)
+try:
+    from dashboard_combates import launch_dashboard_subprocess
+except Exception:
+    launch_dashboard_subprocess = None
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "1.7.4.0"
+APP_VERSION = "2.0.0.0"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
 
@@ -117,9 +128,62 @@ CLASS_MAP = {
 
 ROUBLARD_BOMBS = frozenset({
     "Bomba de Fogo", "Bomba de Água", "Bomba de Agua",
-    "Bomba Imolante", "Bomba Ofuscante",
-    "Bomba Paralisante", "Bomba Cegante", "Megabomba"
+    "Bomba Imolante", "Bomba Ofuscante", "Bomba Asfixiante",
+    "Bomba Paralisante", "Bomba Cegante", "Bomba Pegajosa",
+    "Explobomba", "Megabomba",
 })
+
+STEAMER_TOWERS = frozenset({
+    "Torre", "Torre Steamer", "Torreta", "Torrella", "Torre de Stasis",
+})
+
+STEAMER_TOWER_SPELLS = frozenset({
+    "Tiro de Alinhamento", "Tiro de Destruição",
+})
+
+XELOR_MECHANISMS = frozenset({
+    "Engrenagem", "Roda Dentada", "Sinistro", "Mostrador",
+})
+
+# Mecanismos sem turno próprio cujo dano no Wakfu é oficialmente Indireto (Guia 1.93)
+INDIRECT_MECHANISM_NAMES = ROUBLARD_BOMBS | STEAMER_TOWERS | XELOR_MECHANISMS
+
+# Exceções explicitamente DIRETAS no Wakfu (Guia 1.93: Balizas Cra p.66, Distorção Xelor p.6, Cataclismo Elio p.6, Cinetose Sacrier p.7)
+EXPLICIT_DIRECT_TAGS = frozenset({
+    "Baliza de Destruição", "Baliza de Contato", "Baliza de Alinhamento",
+    "Distorção", "Cataclismo", "Cinetose",
+})
+
+# Efeitos, estados, glifos, armadilhas, colisões e sublimações sempre INDIRETOS (Guia 1.93)
+ALWAYS_INDIRECT_TAGS = frozenset({
+    "Flamejante",
+    "Felintuição", "Glifo Felintuição",
+    "Rastro de Wakfu",
+    "Propagador", "Propagador Postergado", "Marca Dessade", "Marca Eting",
+    "Colisões Dolorosas", "Gangrena",
+    "Glifo", "Glifo Flamejante", "Glifo Fluvial", "Glifo Terrestre", "Escudo Magma",
+    "Fratura", "Canino", "Glifo Canino", "Faro", "Força Sábia",
+    "Retorno da Adaga", "Pérfida Lâmina", "Tiro Surpresa", "Tétano",
+    "Muro de Pólvora", "Glifo Muro de Pólvora",
+    "Aura Lunar", "Influência Lunar", "Veneno PA", "Veneno PM", "Sangramento",
+    "Cianose",
+    "Toxinas", "Amaldiçoado", "Intoxicado",
+    "Hemofilia", "Hemorragia", "Marca Letal",
+    "Armadilha de Silêncio", "Armadilha de Laceração", "Armadilha de Névoa",
+    "Armadilha de Repulsão", "Armadilha de Atração", "Armadilha de Teletransporte",
+    "Armadilha de Emboscada", "Armadilha de Repulsão II", "Armadilha de Atração II",
+    "Armadilha de Teletransporte II", "Armadilha surpresa!", "Armadição",
+    "Glifo Flambado", "Rodas Quentes",
+    "Danos de colisão", "Danos de Colisão", "Colisão", "Colisão!", "Empurrões Violentos",
+    "Presságios Violentos", "Hora Atual", "Murchidão",
+    "Perdido",
+    # Beléfone (Guia 1.94 / 1.94.1: apenas Hidrólise [glifo], Lúmen e Gãodra causam dano indireto)
+    "Gãodra", "Gaodra", "Lúmen", "Lumen",
+    "Glifo Hidrólise", "Glifo de Hidrólise", "Glifo Nogdra",
+    "Contra-Ataque", "Contra-ataque", "Propagação", "Ruptura Violenta",
+    "Arma de Luz", "Casco", "Represália", "Espinhos", "Postura de Contra-ataque",
+})
+INDIRECT_TAG_PATTERNS_RE = re.compile(r"^(?:Terremoto\s+n[íi]vel\s+.+|Glifo\s+.+)$", re.IGNORECASE)
 
 SRAM_DOUBLES = frozenset({
     "Dublê", "Dublê Sram", "Duble", "Duble Sram", "Double", "Double Sram"
@@ -131,10 +195,57 @@ ZOBAL_CLONES = frozenset({
 })
 
 SPECIAL_SUMMON_NAMES = ROUBLARD_BOMBS | SRAM_DOUBLES | ZOBAL_CLONES
+SUMMON_OR_CLONE_TAGS = SRAM_DOUBLES | ZOBAL_CLONES | frozenset({
+    "Awaw", "Ladinobot", "Miaw", "Miaw Negro",
+    "Boneca", "Boneca Bloqueadora", "Boneca Inflável", "Boneca Sacrificial",
+    "Boneca Louca", "Boneca Gulosa", "A Louca", "A Bloqueadora", "A Inflável",
+    "A Sacrificial", "A Gulosa", "Coelho", "Papatudo",
+})
+DAMAGE_ELEMENT_MAP = {
+    "fogo": "Fogo",
+    "água": "Água",
+    "agua": "Água",
+    "terra": "Terra",
+    "ar": "Ar",
+    "stasis": "Stasis",
+    "luz": "Luz",
+    "cromático": "Luz",
+    "cromatico": "Luz",
+    "neutro": "Neutro",
+    "neutro - roubo de vida": "Neutro",
+}
+PRIMARY_ELEMENTS = frozenset({"Fogo", "Água", "Terra", "Ar", "Stasis"})
+LIGHT_ELEMENT_SKILLS = frozenset({"Lúmen", "Lumen"})
+
+
+def _extract_damage_element(tag_list, skill_name: str = None) -> str:
+    """Extrai o elemento principal de dano de uma linha -PV (garante 1 elemento por golpe)."""
+    if not tag_list:
+        return "Neutro"
+    found = []
+    for raw_t in tag_list:
+        norm = DAMAGE_ELEMENT_MAP.get(str(raw_t).strip().lower())
+        if norm:
+            found.append(norm)
+    if not found:
+        return "Neutro"
+    # BUG-009: Feitiços explicitamente de Luz (ex.: Lúmen da Beléfone 1.94) são logados como (Luz) (<elemento base>)
+    if "Luz" in found and (
+        skill_name in LIGHT_ELEMENT_SKILLS
+        or any(str(t).strip() in LIGHT_ELEMENT_SKILLS for t in tag_list)
+    ):
+        return "Luz"
+    # Quando o log traz (Luz) (Fogo) (ex.: Huppermago/Hemofilia), prioriza o elemento base
+    for elem in found:
+        if elem in PRIMARY_ELEMENTS:
+            return elem
+    return found[0]
+
+
 TRAINING_DUMMY_NAMES = frozenset({"Rolha de Poço"})
 MULTI_CLIENT_DEDUP_WINDOW_MS = 600
 MULTI_CLIENT_CREATION_WINDOW_MS = 2000
-TAB_COORDS = {"Dano": ("", 50), "Cura": ("", 126), "Armadura": ("", 204)}
+TAB_COORDS = {"Dano": ("", 39), "Cura": ("", 102), "Armadura": ("", 170)}
 VALID_AVATAR_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 # ============================== REGEX ================================
@@ -219,21 +330,31 @@ def _is_ignored_tag(tag: str) -> bool:
 INDEPENDENT_TRIGGER_TAGS = frozenset({
     # Sublimações de dano ativo / reflexo / estado ofensivo
     "Ruptura Violenta", "Contra-Ataque", "Contra-ataque", "Propagação",
-    "Represália", "Casco", "Pegando Fogo", "Aura de Chamas",
+    "Arma de Luz", "Represália", "Casco", "Pegando Fogo", "Aura de Chamas",
     "Arrogância", "Loucura Vampírica", "Espinhos",
-    # Estados indiretos / venenos / sangramentos / queimaduras
+    # Estados indiretos / venenos / sangramentos / queimaduras (Guia 1.93)
     "Hemorragia", "Hemofilia", "Flamejante", "Conflagração", "Toxinas", "Tetatoxina",
+    "Amaldiçoado", "Intoxicado", "Fratura", "Gangrena", "Escudo Magma",
+    "Gãodra", "Gaodra", "Lúmen", "Lumen",
+    "Glifo Hidrólise", "Glifo de Hidrólise", "Glifo Nogdra",
+    "Propagador", "Propagador Postergado", "Tiro Surpresa", "Aura Lunar", "Influência Lunar",
     "Tétano", "Sangramento", "Envenenamento", "Briga Feia", "Cianose",
     "Dissolução", "Faro", "Força Sábia", "Veneno PA", "Veneno PM",
     "Veneno Fulminante", "Solas Ardentes", "Cuspe Ardente", "Ferido",
-    "Distorção", "Gelo Temporal", "Engrenagem", "Sinistro",
+    "Distorção", "Gelo Temporal", "Engrenagem", "Roda Dentada", "Sinistro",
+    "Relógio", "Ampulheta", "Presságios Violentos", "Murchidão",
     "Enjoo de Movimento", "Queimador de Wakfu", "Postura de Contra-ataque",
     "Armadição", "Pêndulos Acertados",
     # Marcas, glifos, armadilhas, balizas, invocações e réplicas
     "Marca Mille", "Marca Devolta", "Marca Letal", "Marca de Wakfu",
-    "Espinhosa", "Glifo", "Glifo Flamejante",
+    "Marca Dessade", "Marca Eting", "Espinhosa",
+    "Glifo", "Glifo Flamejante", "Glifo Fluvial", "Glifo Terrestre",
+    "Glifo Felintuição", "Felintuição", "Rastro de Wakfu", "Glifo Canino",
+    "Muro de Pólvora", "Glifo Muro de Pólvora", "Glifo Flambado", "Rodas Quentes",
     "Baliza de Destruição", "Baliza de Contato", "Baliza de Alinhamento",
-    "Torre", "Microbot", "Awaw", "Ladinobot", "Portal",
+    "Torre", "Tiro de Alinhamento", "Tiro de Destruição",
+    "Microbot", "Awaw", "Ladinobot", "Portal",
+    "Armadilha de Silêncio", "Armadilha de Laceração", "Armadilha de Névoa",
     "Armadilha de Repulsão", "Armadilha de Atração", "Armadilha de Teletransporte",
     "Armadilha de Emboscada", "Armadilha de Repulsão II", "Armadilha de Atração II",
     "Armadilha de Teletransporte II", "Armadilha surpresa!",
@@ -307,43 +428,30 @@ class FightState:
                     bool(d) for d in (self.damage, self.received, self.healing, self.armor)
                 )
                 if has_any_action:
-                    self.last_fight_data = {
-                        "damage": {c: dict(t) for c, t in self.damage.items()},
-                        "skill_damage": {
-                            c: {t: dict(sk) for t, sk in turns.items()}
-                            for c, turns in self.skill_damage.items()
-                        },
-                        "skill_hits": {
-                            c: {t: dict(sk) for t, sk in turns.items()}
-                            for c, turns in self.skill_hits.items()
-                        },
-                        "target_damage": {
-                            c: {t: dict(tg) for t, tg in turns.items()}
-                            for c, turns in self.target_damage.items()
-                        },
-                        "received": {c: dict(t) for c, t in self.received.items()},
-                        "healing": {c: dict(t) for c, t in self.healing.items()},
-                        "armor": {c: dict(t) for c, t in self.armor.items()},
-                        "characters": set(self.characters),
-                        "current_combatants": set(self.current_combatants),
-                        "character_class": dict(self.character_class),
-                        "is_ai_controlled": dict(self.is_ai_controlled),
-                        "summon_owner": dict(self.summon_owner)
-                    }
+                    self.last_fight_data = self._build_fight_payload_locked()
 
             self.version += 1
             self.current_fight_id = None
+            self.fight_start_ts_ms = None
+            self.fight_end_ts_ms = None
+            self.fight_start_wall = None
+            self.fight_end_wall = None
+            self._fight_start_mono = None
+            self._fight_end_mono = None
             self.character_turn = defaultdict(lambda: 1)
             self.awaiting_new_turn_for = defaultdict(bool)
             self.current_caster = None
             self.active_turn_owner = None
             self.last_turn_owner = None
             self.last_placed_glyph = {}
+            self.last_glyph_owner = None
             self.active_turn_actor = None
             self.active_raw_caster = None
             self.last_cast_spell = None
+            self.last_cast_is_crit = False
             self._cast_seq = 0
             self._counted_cast_keys = set()
+            self._last_hit_ctx = None
             self.last_damaged_ally = None
             self.combat_phase_started = False
             self.fight_ended = False
@@ -356,6 +464,15 @@ class FightState:
             self.skill_damage = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
             self.skill_hits = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
             self.target_damage = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
+            self.element_damage = defaultdict(lambda: defaultdict(int))
+            self.origin_damage = defaultdict(lambda: {"direto": 0, "invocacoes": 0, "indireto": 0})
+            self.casts_total = defaultdict(int)
+            self.casts_crit = defaultdict(int)
+            self.skill_casts_total = defaultdict(lambda: defaultdict(int))
+            self.skill_casts_crit = defaultdict(lambda: defaultdict(int))
+            self.max_hit_by_char = {}
+            self.enemy_damage_taken = defaultdict(int)
+            self.pvp_hit_detected = False
             self.received = defaultdict(lambda: defaultdict(int))
             self.healing = defaultdict(lambda: defaultdict(int))
             self.armor = defaultdict(lambda: defaultdict(int))
@@ -363,6 +480,7 @@ class FightState:
             self.characters = set()
             self.current_combatants = set()
             self.enemy_entities = set()
+            self.initial_enemies = set()
             self.summon_owner = {}
             self.tag_owner = {}
             self.self_owned_carriers = defaultdict(list)
@@ -447,38 +565,109 @@ class FightState:
             if not current_owner or not self._is_player_entity(current_owner):
                 self.tag_owner[effect_name] = owner_name
 
+    def _compute_fight_metadata_locked(self) -> dict:
+        duration_sec = 0.0
+        if self.fight_start_ts_ms is not None and self.fight_end_ts_ms is not None:
+            diff_ms = (self.fight_end_ts_ms - self.fight_start_ts_ms) % 86400000
+            if diff_ms <= 6 * 3600 * 1000:
+                duration_sec = round(diff_ms / 1000.0, 1)
+        elif self._fight_start_mono is not None:
+            end_m = self._fight_end_mono if self._fight_end_mono is not None else time.monotonic()
+            duration_sec = round(max(0.0, end_m - self._fight_start_mono), 1)
+
+        has_ai_enemy = any(
+            (e not in self.summon_owner and e not in SPECIAL_SUMMON_NAMES and not self._is_player_entity(e))
+            for e in self.enemy_entities
+        )
+        fight_type = "PvP" if (self.pvp_hit_detected and not has_ai_enemy) else "PvM"
+
+        enemies_ranked = sorted(
+            ((name, dmg) for name, dmg in self.enemy_damage_taken.items() if dmg > 0),
+            key=lambda it: (-it[1], it[0]),
+        )
+        initial_alive = self.initial_enemies & self.enemy_entities
+        initial_ranked = [(name, dmg) for name, dmg in enemies_ranked if name in initial_alive]
+        if initial_ranked:
+            main_enemy = initial_ranked[0][0]
+            enemies_list = [name for name, _ in enemies_ranked]
+        elif enemies_ranked:
+            main_enemy = enemies_ranked[0][0]
+            enemies_list = [name for name, _ in enemies_ranked]
+        elif initial_alive:
+            enemies_list = sorted(self.enemy_entities)
+            main_enemy = sorted(initial_alive)[0]
+        elif self.enemy_entities:
+            enemies_list = sorted(self.enemy_entities)
+            main_enemy = enemies_list[0]
+        else:
+            enemies_list = []
+            main_enemy = "Combate PvP" if fight_type == "PvP" else "Combate"
+
+        max_hit_global = None
+        for cname, mh in self.max_hit_by_char.items():
+            if not self._is_player_entity(cname):
+                continue
+            if max_hit_global is None or mh["amount"] > max_hit_global["amount"]:
+                max_hit_global = {"char": cname, **mh}
+
+        return {
+            "fight_id": self.current_fight_id,
+            "started_at": self.fight_start_wall or time.strftime("%Y-%m-%d %H:%M:%S"),
+            "ended_at": self.fight_end_wall,
+            "duration_sec": duration_sec,
+            "fight_type": fight_type,
+            "main_enemy": main_enemy,
+            "enemies": enemies_list,
+            "max_hit_global": max_hit_global,
+        }
+
+    def _build_fight_payload_locked(self) -> dict:
+        return {
+            "damage": {c: dict(t) for c, t in self.damage.items()},
+            "skill_damage": {
+                c: {t: dict(sk) for t, sk in turns.items()}
+                for c, turns in self.skill_damage.items()
+            },
+            "skill_hits": {
+                c: {t: dict(sk) for t, sk in turns.items()}
+                for c, turns in self.skill_hits.items()
+            },
+            "target_damage": {
+                c: {t: dict(tg) for t, tg in turns.items()}
+                for c, turns in self.target_damage.items()
+            },
+            "element_damage": {c: dict(el) for c, el in self.element_damage.items()},
+            "origin_damage": {c: dict(og) for c, og in self.origin_damage.items()},
+            "casts_total": dict(self.casts_total),
+            "casts_crit": dict(self.casts_crit),
+            "skill_casts_total": {c: dict(sk) for c, sk in self.skill_casts_total.items()},
+            "skill_casts_crit": {c: dict(sk) for c, sk in self.skill_casts_crit.items()},
+            "max_hit_by_char": {c: dict(mh) for c, mh in self.max_hit_by_char.items()},
+            "received": {c: dict(t) for c, t in self.received.items()},
+            "healing": {c: dict(t) for c, t in self.healing.items()},
+            "armor": {c: dict(t) for c, t in self.armor.items()},
+            "characters": set(self.characters),
+            "current_combatants": set(self.current_combatants),
+            "enemy_entities": set(self.enemy_entities),
+            "character_class": dict(self.character_class),
+            "is_ai_controlled": dict(self.is_ai_controlled),
+            "summon_owner": dict(self.summon_owner),
+            "fight_meta": self._compute_fight_metadata_locked(),
+        }
+
     def snapshot(self):
         with self.lock:
-            return {
+            payload = self._build_fight_payload_locked()
+            payload.update({
                 "version": self.version,
-                "damage": {c: dict(t) for c, t in self.damage.items()},
-                "skill_damage": {
-                    c: {t: dict(sk) for t, sk in turns.items()}
-                    for c, turns in self.skill_damage.items()
-                },
-                "skill_hits": {
-                    c: {t: dict(sk) for t, sk in turns.items()}
-                    for c, turns in self.skill_hits.items()
-                },
-                "target_damage": {
-                    c: {t: dict(tg) for t, tg in turns.items()}
-                    for c, turns in self.target_damage.items()
-                },
-                "received": {c: dict(t) for c, t in self.received.items()},
-                "healing": {c: dict(t) for c, t in self.healing.items()},
-                "armor": {c: dict(t) for c, t in self.armor.items()},
-                "characters": set(self.characters),
-                "current_combatants": set(self.current_combatants),
-                "character_class": dict(self.character_class),
-                "is_ai_controlled": dict(self.is_ai_controlled),
-                "summon_owner": dict(self.summon_owner),
                 "last_fight_data": self.last_fight_data,
                 "last_update_ts": self.last_update_ts,
                 "is_combat_active": self.is_combat_active,
                 "fight_ended": self.fight_ended,
                 "active_turn_actor": self.active_turn_actor,
-                "active_turn_actor_seq": self.active_turn_actor_seq
-            }
+                "active_turn_actor_seq": self.active_turn_actor_seq,
+            })
+            return payload
 
     def register_fl_line(self, raw_line: str):
         breed_m = FL_BREED_RE.search(raw_line)
@@ -610,6 +799,9 @@ class FightState:
             self.reset()
             with self.lock:
                 self._last_creation_ts_ms = ts_ms
+                self.fight_start_ts_ms = ts_ms
+                self.fight_start_wall = time.strftime("%Y-%m-%d %H:%M:%S")
+                self._fight_start_mono = time.monotonic()
                 self.is_combat_active = True
                 self.fight_ended = False
                 self.last_update_ts = time.time()
@@ -765,6 +957,8 @@ class FightState:
                     if is_ai is True:
                         if name not in self.summon_owner and name not in self.current_combatants:
                             self.enemy_entities.add(name)
+                            if not self.combat_phase_started:
+                                self.initial_enemies.add(name)
                             if self.is_ai_controlled.get(name) is not False:
                                 self.is_ai_controlled[name] = True
                     else:
@@ -803,19 +997,16 @@ class FightState:
                     self._mark_fight_id_ended(self.current_fight_id)
                 if not self.fight_ended:
                     self.fight_ended = True
+                    if ts_ms is not None:
+                        self.fight_end_ts_ms = ts_ms
+                    self.fight_end_wall = time.strftime("%Y-%m-%d %H:%M:%S")
+                    self._fight_end_mono = time.monotonic()
                     self.active_turn_actor = None
                     self.version += 1
                     if self.is_combat_active:
                         self.is_combat_active = False
                         if not suppress_callbacks and self.on_fight_end_callback:
-                            end_snap = {
-                                "damage": {c: dict(t) for c, t in self.damage.items()},
-                                "characters": set(self.characters),
-                                "current_combatants": set(self.current_combatants),
-                                "character_class": dict(self.character_class),
-                                "is_ai_controlled": dict(self.is_ai_controlled),
-                                "summon_owner": dict(self.summon_owner)
-                            }
+                            end_snap = self._build_fight_payload_locked()
                             self.on_fight_end_callback(end_snap)
             return
 
@@ -843,6 +1034,13 @@ class FightState:
         with self.lock:
             if self.fight_ended:
                 return
+            if ts_ms is not None:
+                if self.fight_start_ts_ms is None:
+                    self.fight_start_ts_ms = ts_ms
+                    self.fight_start_wall = time.strftime("%Y-%m-%d %H:%M:%S")
+                    self._fight_start_mono = time.monotonic()
+                self.fight_end_ts_ms = ts_ms
+                self._fight_end_mono = time.monotonic()
 
             if self._fight_client_count >= 2 and ts_ms is not None:
                 is_turn_end_line = ("para o turno seguinte." in content and bool(TURN_END_RE.search(content)))
@@ -1045,9 +1243,20 @@ class FightState:
                     and self.last_turn_owner
                     and self._is_player_entity(self.last_turn_owner)
                 ):
-                    caster = self.last_turn_owner
-                    if not matched_skill and self.last_placed_glyph.get(caster):
-                        matched_skill = self.last_placed_glyph[caster]
+                    if self.last_placed_glyph.get(self.last_turn_owner):
+                        caster = self.last_turn_owner
+                        if not matched_skill:
+                            matched_skill = self.last_placed_glyph[caster]
+                    elif (
+                        self.last_glyph_owner
+                        and self._is_player_entity(self.last_glyph_owner)
+                        and self.last_placed_glyph.get(self.last_glyph_owner)
+                    ):
+                        caster = self.last_glyph_owner
+                        if not matched_skill:
+                            matched_skill = self.last_placed_glyph[caster]
+                    else:
+                        caster = self.last_turn_owner
 
                 if sign == "+" and is_ally_target:
                     resolved_c = self._resolve_caster_owner(caster) if caster else None
@@ -1055,6 +1264,7 @@ class FightState:
                         caster = self._resolve_caster_owner(target)
 
                 if caster:
+                    raw_caster_for_pv = caster
                     caster = self._resolve_caster_owner(caster)
                     if caster not in self.enemy_entities:
                         self.characters.add(caster)
@@ -1065,6 +1275,8 @@ class FightState:
 
                     if sign == "-":
                         if caster != target:
+                            if is_ally_caster and is_target_player and self.is_ai_controlled.get(caster) is False and self.is_ai_controlled.get(target) is False:
+                                self.pvp_hit_detected = True
                             if not (is_ally_caster and is_ally_target):
                                 self.damage[caster][turn_to_log] += amount
                                 if matched_skill:
@@ -1100,6 +1312,109 @@ class FightState:
                                 else:
                                     self.skill_hits[caster][turn_to_log][skill_name] += 1
                                 self.target_damage[caster][turn_to_log][target] += amount
+
+                                # Elemento do dano (somente em dano: Fogo/Água/Terra/Ar/Luz/Stasis/Neutro)
+                                elem = _extract_damage_element(tag_list, skill_name=skill_name)
+                                self.element_damage[caster][elem] += amount
+
+                                # Origem do dano (Guia Empírico 1.93): Direto / Invocações (summons e clones) / Indireto
+                                is_explicit_direct = (
+                                    skill_name in EXPLICIT_DIRECT_TAGS
+                                    or any(t in EXPLICIT_DIRECT_TAGS for t in tag_list)
+                                    or (
+                                        is_direct_cast
+                                        and skill_name == "Torre"
+                                        and (not self.active_raw_caster or self.active_raw_caster == caster)
+                                        and raw_caster_for_pv == caster
+                                    )
+                                )
+                                is_indirect_mechanism = (
+                                    not is_explicit_direct
+                                    and (
+                                        skill_name in INDIRECT_MECHANISM_NAMES
+                                        or skill_name in STEAMER_TOWER_SPELLS
+                                        or raw_caster_for_pv in INDIRECT_MECHANISM_NAMES
+                                        or (is_direct_cast and self.active_raw_caster in INDIRECT_MECHANISM_NAMES)
+                                        or any(t in INDIRECT_MECHANISM_NAMES for t in special_tags)
+                                    )
+                                )
+                                is_elio_raiva = (
+                                    self.character_class.get(caster) in ("17", "18")
+                                    and (skill_name == "Raiva" or any(t == "Raiva" for t in tag_list))
+                                )
+                                is_indirect_effect_tag = (
+                                    not is_explicit_direct
+                                    and (
+                                        skill_name in ALWAYS_INDIRECT_TAGS
+                                        or is_elio_raiva
+                                        or any(
+                                            (t in ALWAYS_INDIRECT_TAGS or bool(INDIRECT_TAG_PATTERNS_RE.match(t)))
+                                            for t in tag_list
+                                        )
+                                    )
+                                )
+                                is_from_summon_or_clone = (
+                                    not is_explicit_direct
+                                    and not is_indirect_mechanism
+                                    and not is_indirect_effect_tag
+                                    and (
+                                        (is_direct_cast and bool(self.active_raw_caster) and self.active_raw_caster != caster)
+                                        or (
+                                            raw_caster_for_pv != caster
+                                            and (raw_caster_for_pv in self.summon_owner or raw_caster_for_pv in SPECIAL_SUMMON_NAMES)
+                                        )
+                                        or (skill_name in self.summon_owner or skill_name in SUMMON_OR_CLONE_TAGS)
+                                    )
+                                )
+                                if is_explicit_direct:
+                                    origin = "direto"
+                                elif is_indirect_mechanism or is_indirect_effect_tag:
+                                    origin = "indireto"
+                                elif is_from_summon_or_clone:
+                                    origin = "invocacoes"
+                                elif not is_direct_cast:
+                                    origin = "indireto"
+                                else:
+                                    origin = "direto"
+                                self.origin_damage[caster][origin] += amount
+
+                                # Maior impacto (Max Hit) recombinando linha complementar (Armadura) do mesmo golpe
+                                hit_is_crit = (
+                                    (is_direct_cast and self.last_cast_is_crit)
+                                    or any(str(t).strip().lower() in ("crítico", "critico") for t in tag_list)
+                                )
+                                is_armor_split = any(str(t).strip() == "Armadura" for t in tag_list)
+                                prev_ctx = self._last_hit_ctx
+                                if (
+                                    is_armor_split
+                                    and prev_ctx is not None
+                                    and prev_ctx[0] == caster
+                                    and prev_ctx[1] == target
+                                    and prev_ctx[2] == skill_name
+                                    and prev_ctx[3] == self._cast_seq
+                                ):
+                                    combined_hit = prev_ctx[4] + amount
+                                    self._last_hit_ctx = (caster, target, skill_name, self._cast_seq, combined_hit)
+                                    hit_impact = combined_hit
+                                else:
+                                    self._last_hit_ctx = (caster, target, skill_name, self._cast_seq, amount)
+                                    hit_impact = amount
+
+                                cur_mh = self.max_hit_by_char.get(caster)
+                                if cur_mh is None or hit_impact > cur_mh["amount"]:
+                                    self.max_hit_by_char[caster] = {
+                                        "amount": int(hit_impact),
+                                        "spell": skill_name,
+                                        "target": target,
+                                        "turn": int(turn_to_log),
+                                        "element": elem,
+                                        "origin": origin,
+                                        "crit": bool(hit_is_crit),
+                                    }
+
+                                if is_ally_caster and not is_ally_target and not is_owned_obstacle:
+                                    self.enemy_damage_taken[target] += amount
+
                                 self.last_damaged = target
                     else:
                         if is_ally_target:
@@ -1222,9 +1537,19 @@ class FightState:
                 raw_caster = (cast_m.group("caster") if cast_m else weapon_m.group("caster")).strip()
                 caster = self._resolve_caster_owner(raw_caster)
                 spell = cast_m.group("spell").strip() if cast_m else "Ataque com Arma"
+                is_crit_cast = bool(cast_m.group("crit") if cast_m else weapon_m.group("crit"))
                 self.last_cast_spell = spell
+                self.last_cast_is_crit = is_crit_cast
                 self._cast_seq += 1
                 self.active_raw_caster = raw_caster
+                self._last_hit_ctx = None
+
+                if self._is_player_entity(caster):
+                    self.casts_total[caster] += 1
+                    self.skill_casts_total[caster][spell] += 1
+                    if is_crit_cast:
+                        self.casts_crit[caster] += 1
+                        self.skill_casts_crit[caster][spell] += 1
 
                 if raw_caster == caster:
                     if self.active_turn_owner and self.active_turn_owner != caster:
@@ -1275,6 +1600,8 @@ class FightState:
                 self.active_turn_owner = None
                 self.active_raw_caster = None
                 self.last_cast_spell = None
+                self.last_cast_is_crit = False
+                self._last_hit_ctx = None
                 self.version += 1
                 return
 
@@ -1299,6 +1626,8 @@ class FightState:
                 owner_caster = self._resolve_caster_owner(self.current_caster)
                 self._safe_assign_tag(effect, owner_caster)
                 self.last_placed_glyph[owner_caster] = effect
+                if self._is_player_entity(owner_caster):
+                    self.last_glyph_owner = owner_caster
                 self.version += 1
                 return
 
@@ -1545,6 +1874,7 @@ class Win32TrayIcon:
     _ID_TOGGLE_MODE = 1002
     _ID_TOGGLE_CT = 1003
     _ID_QUIT = 1004
+    _ID_DASHBOARD = 1005
 
     def __init__(self, tooltip: str, icon_path: str, on_action):
         self.tooltip = str(tooltip or "Wakfu Damage Meter")[:127]
@@ -1717,6 +2047,8 @@ class Win32TrayIcon:
                     TPM_RIGHTBUTTON = 0x0002
                     TPM_RETURNCMD = 0x0100
                     TPM_NONOTIFY = 0x0080
+                    user32.AppendMenuW(hmenu, MF_STRING, self._ID_DASHBOARD, "Abrir Dashboard")
+                    user32.AppendMenuW(hmenu, MF_SEPARATOR, 0, None)
                     user32.AppendMenuW(hmenu, MF_STRING, self._ID_SETTINGS, "Configurações")
                     user32.AppendMenuW(hmenu, MF_STRING, self._ID_TOGGLE_MODE, "Alternar Modo (Padrão / Foco)")
                     user32.AppendMenuW(hmenu, MF_STRING, self._ID_TOGGLE_CT, "Alternar Click-through")
@@ -1732,7 +2064,9 @@ class Win32TrayIcon:
                     )
                     user32.PostMessageW(hwnd_val, self._WM_NULL, 0, 0)
 
-                    if cmd_id == self._ID_SETTINGS and self.on_action:
+                    if cmd_id == self._ID_DASHBOARD and self.on_action:
+                        self.on_action("dashboard")
+                    elif cmd_id == self._ID_SETTINGS and self.on_action:
                         self.on_action("settings")
                     elif cmd_id == self._ID_TOGGLE_MODE and self.on_action:
                         self.on_action("toggle_mode")
@@ -2194,6 +2528,10 @@ class OverlayApp:
         self._history_lock = threading.Lock()
         self.combat_history = defaultdict(list)
         self._load_history_db()
+        try:
+            self.combat_store = CombatHistoryStore(os.path.join(BASE_DIR, HISTORY_DB_FILENAME))
+        except Exception:
+            self.combat_store = None
 
         self._last_state_hash = None
         self._last_fast_ui_key = None
@@ -2243,6 +2581,7 @@ class OverlayApp:
                 get_top_hwnd=self._get_top_hwnd,
                 set_taskbar_visibility=self._set_taskbar_visibility,
                 on_open_settings=self._open_settings,
+                on_open_dashboard=self._open_dashboard,
                 on_switch_to_classic=lambda: self._set_display_mode("classic"),
                 on_quit=self._quit_app,
                 on_position_changed=self._on_mono_position_changed,
@@ -2430,7 +2769,7 @@ class OverlayApp:
         w = self._cs(APP_WIDTH, 320)
         h_det = self._cs(DETAILS_HEIGHT, 140)
         self.img_header_bg = self._create_rounded_bg(w, self._cs(34, 24), self._cs(10, 6), fill=COLOR_HEADER, outline=COLOR_HEADER, width=1)
-        self.img_pill_active = self._create_rounded_bg(self._cs(74, 52), self._cs(26, 18), self._cs(13, 9), fill=TAB_ACTIVE_BG, outline=TAB_ACTIVE_OUTLINE, width=1)
+        self.img_pill_active = self._create_rounded_bg(self._cs(66, 46), self._cs(26, 18), self._cs(13, 9), fill=TAB_ACTIVE_BG, outline=TAB_ACTIVE_OUTLINE, width=1)
         self.img_card_normal = self._create_rounded_bg(self._cs(60, 42), self._cs(76, 54), self._cs(6, 4), fill=CARD_NORMAL_BG, outline=CARD_NORMAL_OUTLINE, width=1)
         self.img_card_mvp = self._create_rounded_bg(self._cs(60, 42), self._cs(76, 54), self._cs(6, 4), fill=CARD_NORMAL_BG, outline=CARD_MVP_OUTLINE, width=max(1, self._cs(2, 1)))
         self.img_details_bg = self._create_rounded_bg(w, h_det, self._cs(10, 6), fill=COLOR_HEADER, outline=CARD_NORMAL_OUTLINE, width=1)
@@ -2716,7 +3055,44 @@ class OverlayApp:
         with self._history_lock:
             self._save_history_db_unlocked()
 
+    def _persist_combat_to_db(self, end_snap):
+        store = getattr(self, "combat_store", None)
+        if store is None or not isinstance(end_snap, dict):
+            return
+        try:
+            active_roster = self._get_active_roster(end_snap, full_snap=end_snap)
+            record = build_combat_record_from_snapshot(
+                end_snap,
+                active_roster=active_roster,
+                class_map=CLASS_MAP,
+                special_summon_names=SPECIAL_SUMMON_NAMES,
+                included_chars=self.included_chars,
+            )
+            if record is None:
+                return
+            prefs = load_dashboard_prefs(self._config_path())
+            if should_ignore_record(
+                record,
+                ignore_training_dummy=prefs.get("ignore_training_dummy", False),
+                ignored_monsters=prefs.get("ignored_monsters") or [],
+            ):
+                return
+            store.save_record(record)
+        except Exception:
+            pass
+
+    def _open_dashboard(self):
+        if launch_dashboard_subprocess is None:
+            return
+        proc = getattr(self, "_dashboard_proc", None)
+        if proc is not None and proc.poll() is None:
+            return
+        db_path = os.path.join(BASE_DIR, HISTORY_DB_FILENAME)
+        self._dashboard_proc = launch_dashboard_subprocess(BASE_DIR, db_path, self._config_path())
+
     def _trigger_level_prompt(self, end_snap):
+        if getattr(self, "combat_store", None) is not None:
+            threading.Thread(target=self._persist_combat_to_db, args=(end_snap,), daemon=True).start()
         if not getattr(self, "excel_enabled", True):
             return
         self.pending_fight_queue.append(end_snap)
@@ -3669,6 +4045,8 @@ del "%~f0"
                 k: False for k, v in ai_map.items()
                 if k not in summons and v is False and class_map.get(k) in CLASS_MAP
             }
+            cfg_path = self._config_path()
+            dash_prefs = load_dashboard_prefs(cfg_path)
             payload = json.dumps({
                 "schema_version": CONFIG_SCHEMA_VERSION,
                 "included_characters": sorted(self.included_chars),
@@ -3690,13 +4068,14 @@ del "%~f0"
                 "classic_scale_percent": int(self.classic_scale_percent),
                 "mono_scale_percent": int(self.mono_scale_percent),
                 "mono_party_rail_scale_percent": int(self.mono_party_rail_scale_percent),
+                "dashboard_ignore_training_dummy": bool(dash_prefs.get("ignore_training_dummy", False)),
+                "dashboard_ignored_monsters": list(dash_prefs.get("ignored_monsters") or []),
                 "log_path": self.log_path_var.get(),
                 "hotkey": self.hotkey_var.get(),
                 "last_level": self.last_entered_level,
                 "known_classes": known_classes,
                 "known_ai": known_ai
             }, ensure_ascii=False, indent=2)
-            cfg_path = self._config_path()
             if payload == getattr(self, "_last_saved_config_json", None) and os.path.exists(cfg_path):
                 return
             temp_path = os.path.join(BASE_DIR, f"~temp_{CONFIG_FILENAME}")
@@ -3791,16 +4170,16 @@ del "%~f0"
         sc = max(0.5, self.classic_scale_percent / 100.0)
         x, y = event.x / sc, event.y / sc
         if y <= 35:
-            if 5 <= x <= 89:
+            if 5 <= x <= 72:
                 self.mode_var.set("Dano")
                 self.details_auto_scroll = True
-            elif 90 <= x <= 164:
+            elif 73 <= x <= 131:
                 self.mode_var.set("Cura")
                 self.details_auto_scroll = True
-            elif 165 <= x <= 244:
+            elif 132 <= x <= 208:
                 self.mode_var.set("Armadura")
                 self.details_auto_scroll = True
-            elif 245 <= x <= 334:
+            elif 209 <= x <= 274:
                 snap = self.state.snapshot()
                 if snap.get("last_fight_data"):
                     self.view_last_fight = not self.view_last_fight
@@ -3809,8 +4188,10 @@ del "%~f0"
                 self.selected_char = None
                 self.details_auto_scroll = True
                 self._last_state_hash = None
-            elif 335 <= x <= 421:
+            elif 275 <= x <= 336:
                 self._toggle_details()
+            elif 337 <= x <= 421:
+                self._open_dashboard()
             elif 422 <= x <= 447:
                 self._open_settings()
             elif 448 <= x <= 475:
@@ -3983,6 +4364,8 @@ del "%~f0"
                 if tray_act == "quit":
                     self._quit_app()
                     return
+                elif tray_act == "dashboard":
+                    self._open_dashboard()
                 elif tray_act == "settings":
                     self._open_settings()
                 elif tray_act == "toggle_mode":
@@ -4173,12 +4556,14 @@ del "%~f0"
             self.canvas.create_text(self._cs(t_x), hdr_cy, text=t_name, fill=color, font=f_tab, anchor="center", tags="dynamic")
 
         hist_color = "#4caf7d" if self.view_last_fight else TEXT_GRAY
-        self.canvas.create_text(self._cs(290), hdr_cy, text="⏳ Passado", fill=hist_color, font=f_tab, anchor="center", tags="dynamic")
+        self.canvas.create_text(self._cs(242), hdr_cy, text="Passado", fill=hist_color, font=f_tab, anchor="center", tags="dynamic")
 
         det_color = TEXT_YELLOW if self.show_details else TEXT_GRAY
-        self.canvas.create_text(self._cs(376), hdr_cy, text="📊 Detalhes", fill=det_color, font=f_tab, anchor="center", tags="dynamic")
+        self.canvas.create_text(self._cs(306), hdr_cy, text="Detalhes", fill=det_color, font=f_tab, anchor="center", tags="dynamic")
+
+        self.canvas.create_text(self._cs(378), hdr_cy, text="Dashboard", fill="#FFE066", font=f_tab, anchor="center", tags="dynamic")
         if self.clickthrough:
-            self.canvas.create_text(self._cs(418), hdr_cy, text="🔒", fill=TEXT_YELLOW, font=self._cfont(8), anchor="center", tags="dynamic")
+            self.canvas.create_text(self._cs(419), hdr_cy, text="🔒", fill=TEXT_YELLOW, font=self._cfont(8), anchor="center", tags="dynamic")
 
         display_order = self._get_ranked_display_order(active_roster, totals) if active_roster else []
         self._last_display_order = display_order
@@ -4405,6 +4790,20 @@ del "%~f0"
             if getattr(self, "mono_overlay", None) is not None:
                 try: self.mono_overlay.cleanup()
                 except Exception: pass
+            dash_proc = getattr(self, "_dashboard_proc", None)
+            if dash_proc is not None and dash_proc.poll() is None:
+                try:
+                    if dash_proc.stdin:
+                        dash_proc.stdin.close()
+                except Exception:
+                    pass
+                try:
+                    dash_proc.wait(timeout=1.2)
+                except Exception:
+                    try:
+                        dash_proc.terminate()
+                    except Exception:
+                        pass
             try: self._save_config()
             except Exception: pass
             try: keyboard.unhook_all()
@@ -4422,13 +4821,17 @@ del "%~f0"
 _APP_MUTEX = None
 
 if __name__ == "__main__":
+    if "--dashboard" in sys.argv:
+        import dashboard_combates as _dc
+        _dc.main([a for a in sys.argv[1:] if a != "--dashboard"])
+        sys.exit(0)
     if sys.platform == "win32":
         _k32 = ctypes.windll.kernel32
         _k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_1_7_4_0")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_0")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

@@ -87,6 +87,8 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onedir --windowed --paths "." `
             --hidden-import modo_monoconta `
             --hidden-import janela_configuracoes `
+            --hidden-import historico_combates `
+            --hidden-import dashboard_combates `
             --hidden-import PIL.ImageFilter `
             --hidden-import PIL.ImageFont `
             --collect-submodules openpyxl `

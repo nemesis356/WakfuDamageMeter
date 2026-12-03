@@ -21,7 +21,7 @@ sys.path.insert(0, REPO_DIR)
 def test_syntax():
     import ast, builtins
     builtin_names = set(dir(builtins)) | {"__file__", "__name__", "__package__", "__doc__", "__spec__"}
-    for fname in ("Wakfu Damage Meter.py", "modo_monoconta.py", "janela_configuracoes.py"):
+    for fname in ("Wakfu Damage Meter.py", "modo_monoconta.py", "janela_configuracoes.py", "historico_combates.py", "dashboard_combates.py"):
         fpath = os.path.join(REPO_DIR, fname)
         py_compile.compile(fpath, doraise=True)
         with open(fpath, "r", encoding="utf-8") as f:
@@ -497,6 +497,296 @@ def test_janela_configuracoes():
         root.destroy()
 
 
+def test_historico_combates(wdm):
+    import tempfile
+    import historico_combates as hc
+
+    fs = wdm.FightState()
+    fs.process_line("INFO 14:00:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 HeroSram breed : 4 [101] isControlledByAI=false", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 HeroRoub breed : 13 [102] isControlledByAI=false", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 HeroSteam breed : 16 [103] isControlledByAI=false", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 Tortumulto breed : 4500 [901] isControlledByAI=true", suppress_callbacks=True)
+
+    # Direto (Crítico + split Armadura -> Max Hit combinado = 12.000)
+    fs.process_line("INFO 14:00:05,000 - [Registro de Lutas] HeroSram lança Golpe Enérgico. (Crítico)", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:05,050 - [Registro de Lutas] Tortumulto: -8.000 PV (Ar)", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:05,060 - [Registro de Lutas] Tortumulto: -4.000 PV (Ar) (Armadura)", suppress_callbacks=True)
+    # Indireto (DoT Hemorragia)
+    fs.process_line("INFO 14:00:05,100 - [Registro de Lutas] Tortumulto: Hemorragia (Nv. 40)", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:10,000 - [Registro de Lutas] Tortumulto: -3.000 PV (Luz) (Fogo) (Hemorragia)", suppress_callbacks=True)
+    # Invocação / Clone (Dublê do Sram)
+    fs.process_line("INFO 14:00:12,000 - [Registro de Lutas] Dublê lança Golpe Enérgico.", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:12,050 - [Registro de Lutas] Tortumulto: -5.000 PV (Ar)", suppress_callbacks=True)
+    # Bomba do Ladino -> dano INDIRETO; Torre do Steamer -> dano INDIRETO; chefe NÃO entra no ranking!
+    fs.process_line("INFO 14:00:20,000 - [Registro de Lutas] HeroRoub lança Bomba Imolante.", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:21,000 - [Registro de Lutas] Tortumulto: -10.000 PV (Fogo) (Bomba Imolante)", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:22,000 - [Registro de Lutas] HeroSteam: Invoca uma Torre", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:22,100 - [Registro de Lutas] Torre lança Disparo de Stasis.", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:22,150 - [Registro de Lutas] Tortumulto: -6.000 PV (Stasis)", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:25,000 - [Registro de Lutas] Tortumulto lança Esmagar.", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:25,050 - [Registro de Lutas] HeroSram: -2.000 PV (Terra)", suppress_callbacks=True)
+    fs.process_line("INFO 14:01:30,000 - [FIGHT] End fight with id 7777", suppress_callbacks=True)
+
+    snap = fs.snapshot()
+    # Valida invariantes no FightState
+    assert snap["element_damage"]["HeroSram"] == {"Ar": 17000, "Fogo": 3000}, f"Elementos incorretos: {snap['element_damage']}"
+    assert snap["origin_damage"]["HeroSram"] == {"direto": 12000, "invocacoes": 5000, "indireto": 3000}, f"Origens incorretas: {snap['origin_damage']}"
+    assert snap["origin_damage"]["HeroRoub"]["indireto"] == 10000 and snap["origin_damage"]["HeroRoub"]["invocacoes"] == 0
+    assert snap["origin_damage"]["HeroSteam"]["indireto"] == 6000 and snap["origin_damage"]["HeroSteam"]["invocacoes"] == 0
+    assert snap["casts_total"]["HeroSram"] == 2 and snap["casts_crit"]["HeroSram"] == 1
+    assert snap["max_hit_by_char"]["HeroSram"]["amount"] == 12000
+    assert snap["max_hit_by_char"]["HeroSram"]["crit"] is True
+    assert snap["fight_meta"]["duration_sec"] == 90.0
+    assert snap["fight_meta"]["fight_type"] == "PvM"
+    assert snap["fight_meta"]["main_enemy"] == "Tortumulto"
+
+    # Valida limite padrão de retenção (100 lutas não fixadas) e porcentagens por elemento somando 100%
+    assert hc.MAX_UNPINNED_FIGHTS == 100, f"Limite padrão esperado 100, encontrado {hc.MAX_UNPINNED_FIGHTS}"
+    pct_check, badges_check = hc.compute_element_percentages({"Fogo": 631, "Terra": 288, "Ar": 81})
+    assert sum(pct_check.values()) == 100 and pct_check == {"Fogo": 63, "Terra": 29, "Ar": 8}
+    assert [b["element"] for b in badges_check] == ["Fogo", "Terra", "Ar"]
+
+    # Valida SQLite CRUD, retenção de 100 lutas não fixadas + preservação de fixadas e Export/Import JSON
+    with tempfile.TemporaryDirectory() as tmpd:
+        db_path = os.path.join(tmpd, "test_combates.db")
+        store = hc.CombatHistoryStore(db_path)
+        cid = store.save_fight_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
+        assert cid is not None and cid >= 1
+
+        # Duplicata do mesmo fight_id não insere 2x
+        cid_dup = store.save_fight_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
+        assert cid_dup == cid and store.count_fights() == 1
+
+        full = store.get_fight(cid)
+        assert full["display_title"] == "Tortumulto"
+        assert full["meta"]["total_damage"] == 36000
+        names_db = [c["name"] for c in full["combatants"]]
+        assert names_db == ["HeroSram", "HeroRoub", "HeroSteam"], f"Monstro inimigo vazou ou ordem errada: {names_db}"
+        assert "Tortumulto" not in names_db and "Torre" not in names_db
+        sram_db = full["combatants"][0]
+        assert sram_db["element_pcts"] == {"Ar": 85, "Fogo": 15}
+        assert sum(sram_db["element_pcts"].values()) == 100
+        assert [b["pct"] for b in sram_db["element_badges"]] == [85, 15]
+
+        # Fixar, renomear e buscar
+        assert store.set_pinned(cid, True) is True
+        assert store.rename_fight(cid, "Calabouço Tortumulto S21") is True
+        listed = store.list_fights(search="S21", pinned_only=True)
+        assert len(listed) == 1 and listed[0]["display_title"] == "Calabouço Tortumulto S21"
+
+        # Testa limite automático de 100 lutas não fixadas preservando a luta fixada + poda em set_pinned(False) (BUG-008)
+        base_rec = hc.build_combat_record_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
+        for i in range(1, 106):
+            rec_i = json.loads(json.dumps(base_rec))
+            rec_i["meta"]["fight_id"] = f"ret_{i}"
+            store.save_record(rec_i, pinned=False)
+        assert store.count_fights() == 101, f"Esperado 100 não fixadas + 1 fixada = 101, encontrado {store.count_fights()}"
+        assert len(store.list_fights(pinned_only=True)) == 1
+        # BUG-008: desafixar uma luta quando já existem 100 não fixadas deve podar imediatamente para 100
+        assert store.set_pinned(cid, False) is True
+        assert store.count_fights() == 100, f"BUG-008: set_pinned(False) deixou {store.count_fights()} lutas (>100)!"
+        # Re-fixa a luta mais recente para validar export/import com fixadas
+        latest_id = store.list_fights(limit=1)[0]["id"]
+        assert store.set_pinned(latest_id, True) is True
+        assert store.rename_fight(latest_id, "Calabouço Tortumulto S21") is True
+
+        # Exportar e reimportar em banco limpo (mesma contagem exata)
+        exp_path = os.path.join(tmpd, "backup.json")
+        assert store.export_json(exp_path) == 100
+        store2 = hc.CombatHistoryStore(os.path.join(tmpd, "reimport.db"))
+        assert store2.import_json(exp_path) == 100
+        assert store2.count_fights() == 100
+        r2 = store2.list_fights(pinned_only=True)
+        assert len(r2) == 1 and r2[0]["display_title"] == "Calabouço Tortumulto S21"
+
+    # Valida regras empíricas do Guia de Danos Indiretos 1.93 (exceções diretas vs mecanismos/efeitos indiretos)
+    fs_g = wdm.FightState()
+    fs_g.process_line("INFO 14:10:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:00,100 - [_FL_] fightId=8888 HeroCra breed : 9 [201] isControlledByAI=false", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:00,100 - [_FL_] fightId=8888 HeroXel breed : 5 [202] isControlledByAI=false", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:00,100 - [_FL_] fightId=8888 HeroSteam2 breed : 16 [203] isControlledByAI=false", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:00,100 - [_FL_] fightId=8888 HeroRoub2 breed : 13 [204] isControlledByAI=false", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:00,100 - [_FL_] fightId=8888 MobG breed : 4500 [999] isControlledByAI=true", suppress_callbacks=True)
+    # Cra: Baliza de Destruição (p. 66) -> DIRETO
+    fs_g.process_line("INFO 14:10:01,000 - [Registro de Lutas] HeroCra lança Flecha Ardente.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:01,050 - [Registro de Lutas] MobG: -2.000 PV (Fogo) (Baliza de Destruição)", suppress_callbacks=True)
+    # Xelor: Distorção (p. 6) -> DIRETO; Engrenagem (p. 59) -> INDIRETO
+    fs_g.process_line("INFO 14:10:02,000 - [Registro de Lutas] HeroXel lança Desincronização.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:02,050 - [Registro de Lutas] MobG: -1.500 PV (Luz) (Fogo) (Distorção)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:02,100 - [Registro de Lutas] MobG: -3.500 PV (Luz) (Fogo) (Engrenagem)", suppress_callbacks=True)
+    # Steamer: Passiva Ativação lançando Torre direto (p. 67) -> DIRETO; Torre disparando Tiro de Alinhamento (p. 54) -> INDIRETO
+    fs_g.process_line("INFO 14:10:03,000 - [Registro de Lutas] HeroSteam2 lança Torre.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:03,050 - [Registro de Lutas] MobG: -1.000 PV (Fogo)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:03,100 - [Registro de Lutas] HeroSteam2: Invoca uma Torre", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:03,200 - [Registro de Lutas] Torre lança Tiro de Alinhamento.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:03,250 - [Registro de Lutas] MobG: -4.000 PV (Stasis)", suppress_callbacks=True)
+    # Ladino: Adaga Bumerangue (direto) + Retorno da Adaga (p. 43 -> INDIRETO)
+    fs_g.process_line("INFO 14:10:04,000 - [Registro de Lutas] HeroRoub2 lança Adaga Bumerangue.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:04,050 - [Registro de Lutas] MobG: -3.000 PV (Terra)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:04,060 - [Registro de Lutas] MobG: -800 PV (Terra) (Retorno da Adaga)", suppress_callbacks=True)
+    # Beléfone (Guia 1.94/1.94.1): Hidrólise (direto) + Drosera (direto) + Chuvarada (direto + colisão indireto)
+    # + Gãodra (INDIRETO) + Lúmen (INDIRETO Luz) + Glifo Hidrólise pós-turno (INDIRETO)
+    fs_g.process_line("INFO 14:10:04,500 - [_FL_] fightId=8888 HeroBel breed : 20 [205] isControlledByAI=false", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,000 - [Registro de Lutas] HeroBel lança Gãodra.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,100 - [Registro de Lutas] HeroBel: Gãodra (Nív. 200)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,150 - [Registro de Lutas] HeroBel lança Lúmen.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,160 - [Registro de Lutas] MobG: Lúmen (Nív. 200)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,180 - [Registro de Lutas] HeroBel lança Drosera.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,185 - [Registro de Lutas] MobG: -5.000 PV (Água)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,190 - [Registro de Lutas] HeroBel lança Chuvarada.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,192 - [Registro de Lutas] MobG: -3.000 PV (Água)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,195 - [Registro de Lutas] MobG: -1.500 PV (Neutro) (Danos de colisão)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,200 - [Registro de Lutas] HeroBel lança Hidrólise.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,210 - [Registro de Lutas] HeroBel: Coloca o Glifo Hidrólise", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,220 - [Registro de Lutas] MobG: -17.000 PV (Água)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,230 - [Registro de Lutas] MobG: -7.000 PV (Água) (Gãodra)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:05,900 - [Registro de Lutas] 60 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:06,000 - [Registro de Lutas] MobG: -12.000 PV (Água)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:06,050 - [Registro de Lutas] MobG: -4.500 PV (Luz) (Água) (Lúmen)", suppress_callbacks=True)
+    sg = fs_g.snapshot()
+    assert sg["origin_damage"]["HeroCra"] == {"direto": 2000, "invocacoes": 0, "indireto": 0}, f"Cra Baliza deve ser direto: {sg['origin_damage']['HeroCra']}"
+    assert sg["origin_damage"]["HeroXel"] == {"direto": 1500, "invocacoes": 0, "indireto": 3500}, f"Xelor Distorção/Engrenagem incorreto: {sg['origin_damage']['HeroXel']}"
+    assert sg["origin_damage"]["HeroSteam2"] == {"direto": 1000, "invocacoes": 0, "indireto": 4000}, f"Steamer Ativação/Torre incorreto: {sg['origin_damage']['HeroSteam2']}"
+    assert sg["origin_damage"]["HeroRoub2"] == {"direto": 3000, "invocacoes": 0, "indireto": 800}, f"Ladino Retorno da Adaga incorreto: {sg['origin_damage']['HeroRoub2']}"
+    assert sg["origin_damage"]["HeroBel"] == {"direto": 25000, "invocacoes": 0, "indireto": 25000}, f"Beléfone 1.94 incorreto: {sg['origin_damage']['HeroBel']}"
+    assert sg["skill_damage"]["HeroBel"][1].get("Lúmen") == 4500, f"Lúmen não atribuído ao Beléfone: {sg['skill_damage']['HeroBel']}"
+    # Regressão BUG-009: Lúmen logado como (Luz) (Água) (Lúmen) deve contar em Luz (e Distorção Xelor continua em Fogo)
+    assert sg["element_damage"]["HeroBel"].get("Luz") == 4500, f"BUG-009: Lúmen deve contar em Luz: {sg['element_damage']['HeroBel']}"
+    assert sg["element_damage"]["HeroXel"].get("Fogo") == 5000, f"Xelor (Luz) (Fogo) deve permanecer em Fogo: {sg['element_damage']['HeroXel']}"
+
+    # Regressão BUG-005 (Glifo Hidrólise não roubado por outro aliado) + BUG-006 (ícone Intoxicado) + BUG-007 (main_enemy prioriza chefe inicial sobre Rocha) + BUG-011 (Glifo Nogdra)
+    with open(os.path.join(REPO_DIR, "skill_icons.json"), "r", encoding="utf-8") as f:
+        sicons = json.load(f)
+    assert sicons.get("Intoxicado") == "st_poison_air.png", "BUG-006: ícone de Intoxicado ausente!"
+    assert sicons.get("Glifo Hidrólise") == "sp_8649.png", "Ícone de Glifo Hidrólise ausente!"
+    assert sicons.get("Glifo Nogdra") == "sp_8649.png", "BUG-011: ícone de Glifo Nogdra ausente!"
+
+    fs_reg = wdm.FightState()
+    fs_reg.process_line("INFO 15:00:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:00,100 - [_FL_] fightId=9999 ChefeBoss breed : 4324 [901] isControlledByAI=true", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:00,100 - [_FL_] fightId=9999 BelDono breed : 20 [301] isControlledByAI=false", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:00,100 - [_FL_] fightId=9999 BelOutro breed : 20 [302] isControlledByAI=false", suppress_callbacks=True)
+    # Chefe age e spawna mecânica Rocha durante o combate (depois de combat_phase_started)
+    fs_reg.process_line("INFO 15:00:01,000 - [Registro de Lutas] ChefeBoss lança Colapso.", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:01,050 - [_FL_] fightId=9999 Rocha breed : 5875 [902] isControlledByAI=true", suppress_callbacks=True)
+    # BelDono bate mais na Rocha (mecânica) e menos no ChefeBoss, e coloca Glifo Hidrólise
+    fs_reg.process_line("INFO 15:00:02,000 - [Registro de Lutas] BelDono lança Hidrólise.", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:02,010 - [Registro de Lutas] BelDono: Coloca o Glifo Hidrólise", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:02,020 - [Registro de Lutas] Rocha: -50.000 PV (Água)", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:02,030 - [Registro de Lutas] ChefeBoss: -15.000 PV (Água)", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:02,500 - [Registro de Lutas] 50 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    # BelOutro (SEM glifo) joga e encerra o turno -> Glifo Hidrólise do BelDono dispara sem tag
+    fs_reg.process_line("INFO 15:00:03,000 - [Registro de Lutas] BelOutro lança Aurora.", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:03,500 - [Registro de Lutas] 60 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:03,600 - [Registro de Lutas] ChefeBoss: -10.500 PV (Água)", suppress_callbacks=True)
+    s_reg = fs_reg.snapshot()
+    assert sum((s_reg["damage"].get("BelOutro") or {}).values()) == 0, f"BUG-005: BelOutro roubou glifo do BelDono: {s_reg['damage']}"
+    assert sum((s_reg["damage"].get("BelDono") or {}).values()) == 75500, f"BUG-005: BelDono perdeu glifo: {s_reg['damage']}"
+    assert "Efeito Indireto" not in (s_reg["skill_damage"].get("BelOutro", {}).get(1, {})), "BUG-005: skill fantasma Efeito Indireto gerada!"
+    assert s_reg["fight_meta"]["main_enemy"] == "ChefeBoss", f"BUG-007: título incorreto '{s_reg['fight_meta']['main_enemy']}' em vez de 'ChefeBoss'"
+
+    print("[PASS] 7. Motor Etapa 1 (Elementos %/Origens Guia 1.93/BUG-005..008) + SQLite historico_combates (limite 100) OK")
+
+
+def test_dashboard_combates(wdm):
+    import tempfile
+    import urllib.request
+    import historico_combates as hc
+    import dashboard_combates as dc
+
+    # Valida filtro de Rolha de Poço e monstros ignorados
+    rec_dummy = {"meta": {"title": "Rolha de Poço", "enemies": ["Rolha de Poço"]}}
+    rec_boss = {"meta": {"title": "Sor'Hon, Senhor da Chama", "enemies": ["Sor'Hon, Senhor da Chama"]}}
+    assert hc.should_ignore_record(rec_dummy, ignore_training_dummy=True) is True
+    assert hc.should_ignore_record(rec_dummy, ignore_training_dummy=False) is False
+    assert hc.should_ignore_record(rec_boss, ignore_training_dummy=True) is False
+    assert hc.should_ignore_record(rec_boss, ignore_training_dummy=False, ignored_monsters=["sor'hon, senhor da chama"]) is True
+
+    # Valida servidor HTTP loopback + endpoints completos do Dashboard v2.0
+    fs = wdm.FightState()
+    fs.process_line("INFO 16:00:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs.process_line("INFO 16:00:00,100 - [_FL_] fightId=9101 HeroL breed : 13 [101] isControlledByAI=false", suppress_callbacks=True)
+    fs.process_line("INFO 16:00:00,100 - [_FL_] fightId=9101 BossZ breed : 4500 [901] isControlledByAI=true", suppress_callbacks=True)
+    fs.process_line("INFO 16:00:02,000 - [Registro de Lutas] HeroL lança Bomba Imolante. (Crítico)", suppress_callbacks=True)
+    fs.process_line("INFO 16:00:02,050 - [Registro de Lutas] BossZ: -15.000 PV (Fogo) (Bomba Imolante)", suppress_callbacks=True)
+    fs.process_line("INFO 16:00:20,000 - [FIGHT] End fight with id 9101", suppress_callbacks=True)
+    snap = fs.snapshot()
+
+    with tempfile.TemporaryDirectory() as tmpd:
+        db_path = os.path.join(tmpd, "dash.db")
+        cfg_path = os.path.join(tmpd, "cfg.json")
+        srv = dc.DashboardServer(base_dir=REPO_DIR, db_path=db_path, config_path=cfg_path)
+        cid1 = srv.store.save_fight_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
+        rec2 = hc.build_combat_record_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
+        rec2["meta"]["fight_id"] = "9102"
+        cid2 = srv.store.save_record(rec2)
+        assert cid1 and cid2 and srv.store.count_fights() == 2
+
+        port = srv.start()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            base = f"http://127.0.0.1:{port}"
+            html = opener.open(f"{base}/", timeout=5).read().decode("utf-8")
+            assert "wdm-solid" in html and "Ignorar Rolha de Poço" in html and "swSelectMode" in html
+            assert "Exportar JSON" not in html and "Importar JSON" not in html
+            assert "btnBarOrigin" in html and "btnBarElements" in html and "smoothCurvePath" in html
+
+            # Classificação offline PT-BR de Chefe de Calabouço / Chefe Supremo (BUG-010: sem falsos positivos em compostos)
+            assert hc.classify_boss_kind("Sor'Hon, Senhor da Chama") == "dungeon"
+            assert hc.classify_boss_kind("Smagador Real") == "dungeon"
+            assert hc.classify_boss_kind("Sombra") == "dungeon"
+            assert hc.classify_boss_kind("Nogord, o Lagartalado") == "ultimate"
+            assert hc.classify_boss_kind("Ogrest") == "ultimate"
+            assert hc.classify_boss_kind("Nox") == "ultimate"
+            assert hc.classify_boss_kind("Kali") == "ultimate"
+            assert hc.classify_boss_kind("Rolha de Poço") is None
+            assert hc.classify_boss_kind("Smagador") is None
+            assert hc.classify_boss_kind("Sombra do Mal") is None
+            assert hc.classify_boss_kind("Espírito de Baleia") is None
+
+            listed = json.loads(opener.open(f"{base}/api/fights", timeout=5).read().decode("utf-8"))
+            assert listed["total_count"] == 2 and len(listed["fights"]) == 2
+
+            detail = json.loads(opener.open(f"{base}/api/fight/{cid1}", timeout=5).read().decode("utf-8"))
+            assert detail["display_title"] == "BossZ" and detail["combatants"][0]["element_pcts"] == {"Fogo": 100}
+
+            # Prefs (Ignorar Rolha de Poço + monstros ignorados)
+            req_p = urllib.request.Request(
+                f"{base}/api/prefs",
+                data=json.dumps({"ignore_training_dummy": True, "ignored_monsters": ["Papatudo"]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            saved_p = json.loads(opener.open(req_p, timeout=5).read().decode("utf-8"))
+            assert saved_p["ignore_training_dummy"] is True and saved_p["ignored_monsters"] == ["Papatudo"]
+            assert hc.load_dashboard_prefs(cfg_path) == saved_p
+
+            # Assets (avatar real + ícone real de feitiço + ícones oficiais de Chefe)
+            av_bytes = opener.open(f"{base}/assets/avatar/13", timeout=5).read()
+            assert av_bytes[:4] == b"\x89PNG"
+            sk_bytes = opener.open(f"{base}/assets/skill?breed=13&name=Bomba+Imolante", timeout=5).read()
+            assert sk_bytes[:4] == b"\x89PNG"
+            boss_d_bytes = opener.open(f"{base}/assets/boss/dungeon", timeout=5).read()
+            assert boss_d_bytes[:4] == b"\x89PNG"
+            boss_u_bytes = opener.open(f"{base}/assets/boss/ultimate", timeout=5).read()
+            assert boss_u_bytes[:4] == b"\x89PNG"
+
+            # Exclusão múltipla
+            req_d = urllib.request.Request(
+                f"{base}/api/fights/delete",
+                data=json.dumps({"ids": [cid1, cid2]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            del_res = json.loads(opener.open(req_d, timeout=5).read().decode("utf-8"))
+            assert del_res["deleted"] == 2 and srv.store.count_fights() == 0
+        finally:
+            srv.stop()
+
+    print("[PASS] 8. Dashboard v2.0 (HTTP local, filtros ignorados, seleção/exclusão múltipla e assets) OK")
+
+
 def main():
     test_syntax()
     test_assets_and_icons()
@@ -505,6 +795,8 @@ def main():
     test_fight_state(wdm)
     test_modo_foco(wdm)
     test_janela_configuracoes()
+    test_historico_combates(wdm)
+    test_dashboard_combates(wdm)
     print("\nALL SMOKE TESTS PASSED!")
 
 

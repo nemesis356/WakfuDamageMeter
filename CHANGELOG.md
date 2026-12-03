@@ -1,6 +1,29 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.4.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.0`).
+
+## [2.0.0.0] - 2026-12-03
+
+### Adicionado
+* **Dashboard Interativa Pós-Combate (`dashboard_combates.py` + `historico_combates.py`):**
+  * **Histórico local persistente em SQLite (`historico_combates.db`):** salva automaticamente até **100 combates recentes** (e combates **fixados** indefinidamente), registrando apenas aliados e invocações/clones sob o dono correto.
+  * **Processo isolado sob demanda (`0% RAM` quando fechada):** abre como janela nativa limpa intitulada **`Dashboard`** com ciclo de vida acoplado ao aplicativo principal (fecha automaticamente junto com o Wakfu Damage Meter).
+  * **Acesso em 1 clique:** botão **`Dashboard`** em amarelo brilhante no cabeçalho do Modo Padrão, na cápsula de hover (`Dashboard | ⚙ | ✕`) e menu de contexto do Modo Foco, e em *Abrir Dashboard* na Bandeja do Sistema.
+  * **Design autoral Obsidiana & Ouro:** faixa tática unificada no topo (*Dano do grupo*, *Cura e armadura*, *Maior golpe*, *Turnos e críticos*), **Ranking de combatentes** em linhas limpas com elemento dominante destacado e alternador **`Origem | Elementos`** (Direto / Invocações / Indireto ou proporção visual dos elementos em 1 clique), gráfico de **Evolução por turno em Telemetria (Área + Linha Dourada)** com turno de pico (`T# ★`) em modos *Por turno* e *Acumulado*, e inspeção de **Feitiços / Alvos** com ícones oficiais.
+  * **Ícones oficiais de Chefe de Calabouço e Chefe Supremo:** identificação automática via catálogo offline PT-BR exibindo os ícones oficiais do jogo na lista lateral e no título do combate.
+  * **Filtros inteligentes e organização do histórico:** switch **`Ignorar Rolha de Poço`**, modal de **`Monstros ignorados`**, busca instantânea, filtros *Todos / Fixadas / PvM / PvP*, renomeação, fixação e switch discreto **`Excluir`** para seleção e exclusão múltipla com janela de confirmação.
+* **Motor de Combate Calibrado (Guias 1.93 + Beléfone 1.94/1.94.1):**
+  * Classificação precisa de **Elementos em `%`** (Hamilton somando exatamente `100%` por personagem) e **Origem do Dano** (`Direto`, `Invocações` e `Indireto`) para todas as 19 classes — incluindo calibração completa da **Beléfone 1.94** (*Hidrólise* conjuração = Direto; *Glifo Hidrólise* / *Glifo Nogdra* = Indireto; *Lúmen* = 100% Indireto de Luz; *Gãodra* = 100% Indireto reativo; demais feitiços = Direto com Colisões = Indireto).
+
+### Corrigido
+* **`BUG-005` (Glifo Hidrólise pós-turno):** prioriza o dono real do glifo ativo (`last_glyph_owner`) evitando roubo de dano entre aliados e eliminando skills fantasmas `"Efeito Indireto"`.
+* **`BUG-006` e `BUG-011` (Ícones):** adicionados mapeamentos oficiais de `"Intoxicado"` (`st_poison_air.png`), `"Glifo Hidrólise"`, `"Glifo de Hidrólise"`, `"Glifo Nogdra"` e `"Nogdra"` (`sp_8649.png`) em `skill_icons.json`.
+* **`BUG-007` (Título automático de Chefe):** prioriza inimigos iniciais do combate (`initial_enemies`) para que invocações/obstáculos como `Rocha` não substituam o nome do Chefe no histórico.
+* **`BUG-008` (Retenção ao desafixar):** `set_pinned(id, False)` executa a poda automática de 100 lutas não fixadas imediatamente.
+* **`BUG-009` (`Lúmen` como `Luz`):** feitiços explicitamente de Luz logados no formato `(Luz) (<elemento base>)` agora contabilizam corretamente no elemento **`Luz`**.
+* **`BUG-010` (Catálogo de Chefes):** nomes curtos (`Sombra`, `Nox`, `Kali`) exigem igualdade exata, eliminando falsos positivos em nomes compostos.
+
+---
 
 ## [1.7.4.0] - 2026-12-03
 
