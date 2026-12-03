@@ -665,10 +665,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   /* ================= COMBATANTS LIST ================= */
   .combatants-body {
-    padding: 8px 12px 10px;
+    padding: 4px 0 6px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 0;
     overflow-y: auto;
     flex: 1;
   }
@@ -676,21 +676,31 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .combatants-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 99px; }
 
   .char-row {
+    position: relative;
     display: grid;
     grid-template-columns: 40px minmax(0, 1fr) auto;
     align-items: center;
     gap: 10px;
-    padding: 8px 11px;
-    border-radius: 10px;
-    background: rgba(20, 29, 44, 0.55);
-    border: 1px solid var(--border);
+    padding: 11px 18px;
+    background: transparent;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     cursor: pointer;
-    transition: background-color 160ms ease-out, border-color 160ms ease-out;
+    transition: background-color 150ms ease-out;
   }
-  .char-row:hover { background: var(--bg-hover); }
+  .char-row:last-child { border-bottom: none; }
+  .char-row:hover { background: rgba(255, 255, 255, 0.028); }
   .char-row.selected {
-    background: linear-gradient(90deg, rgba(228, 186, 94, 0.11), rgba(20, 29, 44, 0.85));
-    border-color: var(--border-strong);
+    background: linear-gradient(90deg, rgba(228, 186, 94, 0.11) 0%, rgba(228, 186, 94, 0.025) 65%, transparent 100%);
+  }
+  .char-row.selected::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--gold-bright);
   }
 
   .avatar-wrap {
@@ -956,11 +966,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .chart-wrap svg { width: 100%; height: 100%; display: block; }
 
   .drill-body {
-    padding: 10px 16px 14px;
+    padding: 4px 0 6px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 0;
     flex: 1;
   }
   .drill-body::-webkit-scrollbar { width: 6px; }
@@ -971,11 +981,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     grid-template-columns: 34px 1fr auto;
     align-items: center;
     gap: 11px;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: rgba(20, 29, 44, 0.5);
-    border: 1px solid var(--border);
+    padding: 9px 16px;
+    background: transparent;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+    transition: background-color 150ms ease-out;
   }
+  .skill-row:last-child { border-bottom: none; }
+  .skill-row:hover { background: rgba(255, 255, 255, 0.024); }
   .skill-ico {
     width: 34px;
     height: 34px;
@@ -1238,22 +1250,22 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
       <section class="kpi-grid">
         <div class="kpi-cell">
-          <span class="kpi-label">Dano total</span>
+          <span class="kpi-label">Dano do grupo</span>
           <span class="kpi-val gold num" id="kpiDmg">0</span>
           <span class="kpi-sub num" id="kpiDmgSub"></span>
         </div>
         <div class="kpi-cell">
-          <span class="kpi-label">Suporte (cura + armadura)</span>
+          <span class="kpi-label">Cura e armadura</span>
           <span class="kpi-val num" id="kpiSup">0</span>
           <span class="kpi-sub num" id="kpiSupSub"></span>
         </div>
         <div class="kpi-cell">
-          <span class="kpi-label">Maior impacto (Max Hit)</span>
+          <span class="kpi-label">Maior golpe</span>
           <span class="kpi-val num" id="kpiMax">0</span>
           <span class="kpi-sub" id="kpiMaxSub"></span>
         </div>
         <div class="kpi-cell">
-          <span class="kpi-label">Ritmo e críticos</span>
+          <span class="kpi-label">Turnos e críticos</span>
           <span class="kpi-val num" id="kpiTurns">0 turnos</span>
           <span class="kpi-sub num" id="kpiCritSub"></span>
         </div>
