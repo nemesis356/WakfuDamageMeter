@@ -127,9 +127,8 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 ## 5. Pendências Atuais e Exatamente Onde Paramamos
 
 ### Estado Atual
-* **Versão em produção (`main` e GitHub Release):** `v1.7.2.0` (nova janela de Configurações Minimalista Clean).
-* **Versão pronta em `develop`:** `v1.7.3.0` — Barra Vertical Flutuante de Equipe no Modo Foco (`VerticalPartyRailOverlay` em `modo_monoconta.py`: fundo opacidade 0%, até 6 aliados em ordem decrescente com troca simultânea deslizante, entrada de cima para baixo, recolhimento automático ao fim do combate, acoplada ao Modo Automático com sobrescrita no menu de botão direito, clique para focar aliado, arrastável e compatível com Click-through), validada com 6/6 testes em `tests/test_smoke.py` e captura visual RGBA real.
+* **Versão atual (`main`, `develop` e tag `v1.7.3.0`):** `v1.7.3.0` — Barra Vertical Flutuante de Equipe no Modo Foco (`VerticalPartyRailOverlay` em `modo_monoconta.py`: fundo opacidade 0%, até 6 aliados em ordem decrescente com troca simultânea deslizante, entrada de cima para baixo, recolhimento automático ao fim do combate, acoplada ao Modo Automático com sobrescrita no menu de botão direito, clique para focar aliado, arrastável e compatível com Click-through), validada com 6/6 testes em `tests/test_smoke.py` e captura visual RGBA real.
 * **Deploy e Auto-Updater 100% automatizados:** GitHub Actions (`ci.yml` + `release.yml`) e Secret `UPDATER_REPO_TOKEN` ativos.
 
 ### Pendências Imediatas (Ação do Desenvolvedor)
-* Testar a barra vertical flutuante ao vivo no Modo Foco e, quando aprovado, publicar `v1.7.3.0` via GitFlow (`develop` → `main` + tag `v1.7.3.0`).
+* **Nenhuma pendência aberta.** Projeto estável em `v1.7.3.0`.
