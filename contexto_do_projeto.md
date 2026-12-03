@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v1.7.4.0`)
+# Dossiê Técnico — Wakfu Damage Meter (`v2.0.0.0`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v1.7.4.0`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.0.0`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -39,7 +39,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState`, `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Excel, Auto-Updater e orquestração do Modo Foco e Configurações). `APP_VERSION = "1.7.4.0"`. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Excel, Auto-Updater e orquestração do Modo Foco, Configurações e Dashboard `--dashboard`). `APP_VERSION = "2.0.0.0"`. |
 | `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager`, `_FontCache`, `VerticalPartyRailOverlay` (aba vertical flutuante de equipe com fundo 0%, entrada deslizante e troca simultânea de ranking) e `MonoAccountOverlay`. **Zero** lógica de leitura de log ou parsing. |
 | `janela_configuracoes.py` | Módulo isolado da janela de Configurações Minimalista Clean (`884×692`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, layout em 2 colunas sem caixas aninhadas, controle segmentado, switches em pílula, sliders dourados adaptativos `75%–150%` passo `5%`, chips de Heróis, listas recuadas com scrollbar discreta e captura interativa de atalho). |
 | `historico_combates.py` | Módulo SQLite nativo (`historico_combates.db`, modo WAL, 0 dependências externas) para histórico rico de combates da Etapa 1 do Dashboard (`v2.0.0.0`): salva apenas aliados + summons/clones sob o dono (até 100 lutas não fixadas + fixadas ilimitadas), calcula porcentagens inteiras por elemento por personagem somando 100% (`element_pcts` / `element_badges`), filtro de Rolha de Poço e monstros ignorados, exclusão em lote, busca, fixar, renomear e exportar/importar JSON. |
@@ -71,7 +71,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
   * **`Y`:** Implementação de novas funcionalidades de alta relevância (ex.: Modo Foco).
   * **`Z`:** Implementação menor que o usuário consegue ver ou sentir usando o app, ou quando `W` ultrapassar `99`.
   * **`W`:** Qualquer correção de bugs (vai de `0` até `99`).
-* **Nome fixo do script principal:** Entregar SEMPRE como `Wakfu Damage Meter.py` (nunca `Wakfu_Damage_Meter_v1.x.x.py`). A versão fica apenas em `APP_VERSION`, no mutex (`WakfuDamageMeter_Mutex_1_7_4_0`) e no nome do `.zip`.
+* **Nome fixo do script principal:** Entregar SEMPRE como `Wakfu Damage Meter.py` (nunca `Wakfu_Damage_Meter_v1.x.x.py`). A versão fica apenas em `APP_VERSION`, no mutex (`WakfuDamageMeter_Mutex_2_0_0_0`) e no nome do `.zip`.
 * **Estrutura do `.zip` da release:** O `atualizador_ninja.bat` espera `Wakfu Damage Meter\*` na raiz do `.zip` (exatamente o que o `forja.bat` gera ao compactar `dist\Wakfu Damage Meter`).
 
 ### Arquitetura e UI
@@ -129,11 +129,10 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 ## 5. Pendências Atuais e Exatamente Onde Paramamos
 
 ### Estado Atual
-* **Versão em produção (`main` e GitHub Release):** `v1.7.4.0` (escala independente `75%–150%` passo `5%` para Modo Foco, Barra Lateral e Modo Padrão).
-* **Em andamento na branch `develop` (Etapas 1 e 2 do Dashboard `v2.0.0.0` concluídas — prontas para testes do usuário antes de promover para `v2.0.0.0`):**
-  * **Etapa 1 (Motor + SQLite):** `FightState` enriquecido com Elementos por personagem (`element_pcts` / `element_badges` inteiros somando `100%`), Origem do Dano calibrada pelo Guia Empírico 1.93 + Beléfone (`Gãodra` e `Glifo Hidrólise`), Taxa de Crítico, Maior Impacto, Duração, PvM/PvP e `BUG-005`..`BUG-008` corrigidos e validados nas 12 camadas do Laboratório (`0` erros matemáticos, `0` tags desconhecidas, `0` skills fantasmas).
-  * **Etapa 2 (Dashboard Visual + Acessos 1-clique):** `dashboard_combates.py` criado em processo isolado sob demanda (`0% RAM` quando fechado), acessado com 1 clique via **`Dashboard`** em amarelo brilhante no Modo Padrão, ícone vetorial de barras no hover do Modo Foco (+ menu botão direito) e `Abrir Dashboard` na Bandeja do Sistema.
-  * Validado com **`8/8`** testes em `tests/test_smoke.py` (incluindo auditoria AST nos 5 módulos Python e API HTTP loopback real do Dashboard).
+* **Versão pronta para Release (`main` / tag `v2.0.0.0`):** `v2.0.0.0` — **Dashboard Interativa Pós-Combate** + **Motor calibrado (Guias 1.93 + Beléfone 1.94/1.94.1)**.
+  * **Motor + SQLite (`historico_combates.py`):** `FightState` enriquecido com Elementos por personagem (`element_pcts` / `element_badges` inteiros somando `100%`, incluindo `Lúmen` como `Luz`), Origem do Dano (`Direto`, `Invocações`, `Indireto`), Taxa de Crítico, Maior Impacto, Duração, PvM/PvP, catálogo offline PT-BR de Chefes de Calabouço e Chefes Supremos, e `BUG-001`..`BUG-011` 100% corrigidos e validados no Laboratório de Testes (`0` divergências Motor ↔ Dashboard).
+  * **Dashboard Visual (`dashboard_combates.py`):** processo isolado sob demanda (`0% RAM` quando fechada, fecha junto com o app principal, janela limpa intitulada `Dashboard` priorizando Chrome → Brave → Edge), redesign autoral Obsidiana & Ouro (topo tático unificado, listas limpas sem cards aninhados, elemento dominante destacado + seletor `Origem | Elementos`, gráfico de Evolução por turno em Telemetria de Área + Linha Dourada, ícones oficiais `ui_boss_dungeon.png` e `ui_boss_ultimate.png`, filtros *Ignorar Rolha de Poço* / *Monstros ignorados* e exclusão múltipla), acessível em 1 clique via **`Dashboard`** em amarelo brilhante no Modo Padrão, no hover do Modo Foco (`Dashboard | ⚙ | ✕`) e na Bandeja do Sistema.
+  * Validado com **`8/8`** testes em `tests/test_smoke.py` (incluindo auditoria AST nos 5 módulos Python, API HTTP loopback real do Dashboard e regressões `BUG-001`..`BUG-011`).
 
-### Pendências Imediatas (Ação do Desenvolvedor)
-* Validação prática pelo usuário do Dashboard `v2.0.0.0` em jogo; assim que aprovado, promover `APP_VERSION` para `2.0.0.0` (e mutex `WakfuDamageMeter_Mutex_2_0_0_0`), mesclar `develop` → `main` e criar a release `v2.0.0.0`.
+### Pendências Futuras (Pós-v2.0.0.0)
+* Quando o usuário fornecer o ícone oficial do jogo de **Arquimonstro**, salvar como `icones_magias/ui_boss_archmonster.png` e adicionar o catálogo PT-BR em `historico_combates.py` (`classify_boss_kind` e `/assets/boss/archmonster` já estão preparados).

@@ -28,7 +28,8 @@ A ferramenta opera de maneira 100% passiva através da leitura dos arquivos de r
     <p align="center">
       <img src="docs/images/modo_foco.png" alt="Modo Foco (Solo / Heróis) — Wakfu Damage Meter" width="460">
     </p>
-* **Pacote Oficial de Ícones (Wakfu 1.94 PT-BR):** 960 ícones em PNG cobrindo todas as 19 classes jogáveis, feitiços inatos, invocações, bombas, armadilhas, estados de dano indireto e sublimações, com suporte a desambiguação por classe (`_class_overrides`).
+* **Dashboard Interativa Pós-Combate (v2.0):** Histórico persistente em SQLite (últimas 100 lutas + lutas fixadas ilimitadas), executada sob demanda com `0% RAM` quando fechada e acesso em 1 clique pelo Modo Padrão, Modo Foco e Bandeja. Exibe **Dano do grupo**, **Cura e armadura**, **Maior golpe**, **Turnos e críticos**, **Ranking de combatentes** com distribuição elemental (`%`), seletor **`Origem | Elementos`** (Direto / Invocações / Indireto vs. elementos), gráfico de **Evolução por turno em Telemetria**, **Feitiços / Alvos** com ícones oficiais, **ícones oficiais de Chefe de Calabouço e Chefe Supremo**, filtros de *Ignorar Rolha de Poço* / *Monstros ignorados* e exclusão múltipla.
+* **Pacote Oficial de Ícones (Wakfu 1.94 PT-BR):** 960+ ícones em PNG cobrindo todas as 19 classes jogáveis, feitiços inatos, invocações, bombas, armadilhas, estados de dano indireto, sublimações e símbolos oficiais de Chefe de Calabouço e Chefe Supremo, com suporte a desambiguação por classe (`_class_overrides`).
 * **Tratamento Preciso de Mecânicas de Combate:** Atribuição inteligente de invocações e clones (Bombas do Ladino, Dublê do Sram, Clones do Zobal), danos indiretos (como Conflagração e Flamejante), sublimações reflexivas (Contra-Ataque, Casco, Represália e Espinhos) e ataques com arma diretamente ao personagem correto, unificando linhas extras de dano (Armadura, Colisão, Ricochete) no feitiço principal e ignorando fogo amigo.
 * **Análise Detalhada por Turno (Modo Padrão):** Painel expansível com o histórico turno a turno de cada combatente, apresentando média por turno, valor total acumulado e proporção percentual de desempenho.
 * **Histórico do Combate Anterior:** Alternância rápida (`Passado`) para consultar os dados consolidados da última luta encerrada sem interromper o monitoramento da sessão.
@@ -59,7 +60,10 @@ A ferramenta opera de maneira 100% passiva através da leitura dos arquivos de r
 ## Estrutura do Projeto
 
 * `Wakfu Damage Meter.py` — Código-fonte principal contendo o Modo Padrão, bandeja do sistema, exportação Excel, atualizador integrado e o motor de leitura de combate (`FightState`).
-* `modo_monoconta.py` — Módulo visual isolado do **Modo Foco (Solo / Heróis)** (renderização RGBA via Win32, escala responsiva, cards por turno, troca automática de Heróis e sistema de recordes).
+* `modo_monoconta.py` — Módulo visual isolado do **Modo Foco (Solo / Heróis)** (renderização RGBA via Win32, escala responsiva, cards por turno, Barra Lateral de Equipe, troca automática de Heróis e sistema de recordes).
+* `janela_configuracoes.py` — Interface dedicada de Configurações Minimalista Clean (escala independente `75%–150%`, atalhos e gestão de Heróis).
+* `historico_combates.py` — Armazenamento local em SQLite (`historico_combates.db`), cálculo de porcentagens elementais, filtros de monstros ignorados e catálogo PT-BR de Chefes.
+* `dashboard_combates.py` — Dashboard interativa pós-combate em processo isolado sob demanda (`--dashboard`) com servidor HTTP loopback local.
 * `skill_icons.json` — Mapeamento em PT-BR das habilidades, estados, invocações e sublimações para os ícones locais (incluindo overrides por classe).
 * `icones_magias/` — Diretório com os 960 ícones das habilidades do Wakfu utilizados no Modo Foco.
 * `avatares/` — Diretório com os retratos das classes utilizados na interface do Modo Padrão.
