@@ -287,8 +287,50 @@ def test_modo_foco(wdm):
                 img = overlay.compose_frame()
                 assert img.mode == "RGBA" and img.size[0] == overlay.win_width
 
+        # Validação da Barra Vertical Flutuante de Equipe (v1.7.3.0)
+        rail = overlay.party_rail
+        assert rail is not None
+        # Acoplamento com Modo Automático + sobrescrita independente
+        overlay.set_auto_switch(False)
+        assert overlay.party_rail_enabled is False and rail.enabled is False
+        overlay.set_auto_switch(True)
+        assert overlay.party_rail_enabled is True and rail.enabled is True
+        overlay.set_party_rail_enabled(False)
+        assert overlay.auto_switch_enabled is True and rail.enabled is False
+        overlay.set_party_rail_enabled(True)
+        assert rail.enabled is True
+
+        # Ranking decrescente + troca simultânea de posição quando HeroB ultrapassa HeroA
+        rail.set_parent_visible(True)
+        rail.update_party([("HeroA", 30000, "4"), ("HeroB", 18000, "18"), ("HeroC", 9000, "20")], is_combat=True, focused_char="HeroA")
+        assert rail._reveal_target == 1.0
+        y0 = rail._card_target_y["HeroA"]
+        y1 = rail._card_target_y["HeroB"]
+        assert y0 < y1
+        rail._card_cur_y["HeroA"] = y0
+        rail._card_cur_y["HeroB"] = y1
+        rail._reveal_progress = 1.0
+
+        # HeroB ultrapassa HeroA -> alvos invertem para troca simultânea deslizante
+        rail.update_party([("HeroB", 42000, "18"), ("HeroA", 30000, "4"), ("HeroC", 9000, "20")], is_combat=True, focused_char="HeroB")
+        assert rail._card_target_y["HeroB"] == y0
+        assert rail._card_target_y["HeroA"] == y1
+        assert rail._card_cur_y["HeroB"] > rail._card_target_y["HeroB"]  # subindo
+        assert rail._card_cur_y["HeroA"] < rail._card_target_y["HeroA"]  # descendo
+
+        # Render RGBA 32-bit com fundo 100% transparente (opacidade 0%) em 720p-4K
+        for sw, sh in [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)]:
+            overlay._init_scaled_metrics(sw, sh)
+            rf = rail.compose_frame()
+            assert rf.mode == "RGBA" and rf.size == (rail.rail_w, rail.rail_h)
+            assert rf.getpixel((0, 0))[3] == 0, "Fundo da barra vertical deve ter opacidade 0%"
+
+        # Fim de combate dispara recolhimento suave (reveal_target -> 0.0)
+        rail.update_party([], is_combat=False, focused_char="HeroB")
+        assert rail._reveal_target == 0.0
+
         overlay.cleanup()
-        print("[PASS] 5. Modo Foco + Heróis + renderização 720p-4K OK")
+        print("[PASS] 5. Modo Foco + Heróis + Barra Vertical de Equipe (720p-4K) OK")
     finally:
         root.destroy()
 

@@ -753,6 +753,705 @@ class SkillIconManager:
 
 # ============================== COMPONENTE PRINCIPAL MONOCONTA ==============================
 
+# ==================== BARRA VERTICAL FLUTUANTE DE EQUIPE (MODO FOCO) ====================
+
+_RAIL_FALLBACK_CLASS_NAMES = {
+    "1": "Feca", "2": "Osamodas", "3": "Enutrof", "4": "Sram", "5": "Xelor",
+    "6": "Ecaflip", "7": "Eniripsa", "8": "Iop", "9": "Cra", "10": "Sadida",
+    "11": "Sacrier", "12": "Pandawa", "13": "Ladino", "14": "Zobal",
+    "15": "Kilorf", "16": "Steamer", "18": "Eliotrope", "19": "Huppermago",
+    "20": "Belefone",
+}
+
+
+class VerticalPartyRailOverlay:
+    """
+    Aba vertical flutuante de ranking da equipe para o Modo Foco.
+    - Fundo com opacidade 0% (RGBA 32-bit via Win32 UpdateLayeredWindow): exibe apenas
+      os cards arredondados dos aliados com sombra suave e o dano tabulado abaixo.
+    - Ordem decrescente ao vivo (maior dano no topo) com troca simultânea deslizante.
+    - Entrada deslizante de cima para baixo ao iniciar o combate / ativar, e recolhe
+      suavemente de baixo para cima ao encerrar o combate (0% CPU em repouso).
+    """
+
+    def __init__(
+        self,
+        root,
+        base_dir: str,
+        ui_scale: float = 1.0,
+        resource_resolver=None,
+        find_avatar_file=None,
+        get_top_hwnd=None,
+        set_taskbar_visibility=None,
+        on_select_char=None,
+        on_right_click=None,
+        on_position_changed=None,
+        initial_enabled: bool = False,
+        initial_x=None,
+        initial_y=None,
+    ):
+        self.root = root
+        self.base_dir = base_dir
+        self._resource_resolver = resource_resolver
+        self._find_avatar_file = find_avatar_file
+        self._get_top_hwnd = get_top_hwnd
+        self._set_taskbar_visibility = set_taskbar_visibility
+        self._on_select_char = on_select_char
+        self._on_right_click = on_right_click
+        self._on_position_changed = on_position_changed
+
+        self._presenter = _Win32LayeredPresenter()
+        self._use_layered = bool(self._presenter.available)
+
+        self.screen_w = self.root.winfo_screenwidth()
+        self.screen_h = self.root.winfo_screenheight()
+        self.ui_scale = float(ui_scale)
+        self._init_metrics()
+
+        self.window = tk.Toplevel(self.root)
+        self.window.title("Wakfu Damage Meter - Ranking da Equipe")
+        self.window.overrideredirect(True)
+        self.window.config(bg=MONO_CHROMA_KEY)
+        if not self._use_layered:
+            self.window.attributes("-transparentcolor", MONO_CHROMA_KEY)
+        self.window.attributes("-topmost", True)
+        self.window.withdraw()
+
+        self.canvas = tk.Canvas(
+            self.window,
+            width=self.rail_w,
+            height=self.rail_h,
+            bg=MONO_CHROMA_KEY,
+            highlightthickness=0,
+            bd=0,
+        )
+        self.canvas.pack(fill="both", expand=True)
+
+        default_x = self._s(16, 10)
+        default_y = max(self._s(64, 36), (self.screen_h - self.rail_h) // 2)
+        if isinstance(initial_x, int) and 0 <= initial_x <= max(40, self.screen_w - 40):
+            self.pos_x = initial_x
+        else:
+            self.pos_x = default_x
+        if isinstance(initial_y, int) and 0 <= initial_y <= max(40, self.screen_h - 60):
+            self.pos_y = initial_y
+        else:
+            self.pos_y = default_y
+
+        self.parent_visible = False
+        self.enabled = bool(initial_enabled)
+        self.clickthrough = False
+        self._win_mapped = False
+
+        self._is_combat = False
+        self._focused_char = None
+        # entries: list[(name, dmg, breed_id)] ordenados por (-dmg, name)
+        self._entries = []
+        self._render_entries = []  # mantido durante o recolhimento suave
+        self._last_sig = None
+
+        # Animação: revelação vertical (0.0 -> 1.0) e troca simultânea de posição Y
+        self._reveal_progress = 0.0
+        self._reveal_target = 0.0
+        self._card_cur_y = {}
+        self._card_target_y = {}
+        self._card_disp_dmg = {}
+        self._hovered_char = None
+
+        self._anim_after_id = None
+        self._last_anim_ts = time.perf_counter()
+
+        # Caches de avatar arredondado (nunca faz cache de fallback letra inicial!)
+        self._tile_cache = {}
+        self._fallback_tk_img = None
+        self._drag = {"pressed": False, "dragging": False, "sx": 0, "sy": 0, "ox": 0, "oy": 0}
+
+        self._bind_events()
+        self._apply_geometry()
+
+    def _s(self, base_px: float, minimum: int = 1) -> int:
+        return max(minimum, int(round(base_px * self.ui_scale)))
+
+    def _init_metrics(self):
+        self.card_sz = self._s(52, 36)
+        self.slot_step = self._s(74, 52)
+        self.pad_l = self._s(14, 10)
+        self.pad_r = self._s(14, 10)
+        self.pad_t = self._s(10, 6)
+        self.pad_b = self._s(12, 8)
+        self.rail_w = self.pad_l + self.card_sz + self.pad_r
+        self.rail_h = self.pad_t + (6 * self.slot_step) + self.pad_b
+        self._tile_cache = {}
+
+    def update_scale(self, ui_scale: float, screen_w: int, screen_h: int):
+        self.ui_scale = float(ui_scale)
+        self.screen_w = int(screen_w)
+        self.screen_h = int(screen_h)
+        self._init_metrics()
+        for idx, (cname, _dmg, _br) in enumerate(self._render_entries):
+            ty = float(self.pad_t + idx * self.slot_step)
+            self._card_target_y[cname] = ty
+            self._card_cur_y[cname] = ty
+        self._apply_geometry()
+        if self._win_mapped:
+            self._render()
+
+    def _apply_geometry(self):
+        try:
+            self.window.geometry(f"{self.rail_w}x{self.rail_h}+{self.pos_x}+{self.pos_y}")
+            self.canvas.config(width=self.rail_w, height=self.rail_h)
+        except Exception:
+            pass
+
+    def _bind_events(self):
+        for w in (self.window, self.canvas):
+            w.bind("<ButtonPress-1>", self._on_press)
+            w.bind("<B1-Motion>", self._on_drag)
+            w.bind("<ButtonRelease-1>", self._on_release)
+            w.bind("<Button-3>", self._on_right_click_ev)
+            w.bind("<Motion>", self._on_motion)
+            w.bind("<Leave>", self._on_leave)
+
+    def _hit_test_char(self, y: float):
+        for cname, _dmg, _br in self._render_entries:
+            cy = self._card_cur_y.get(cname)
+            if cy is None:
+                continue
+            if cy - 2 <= y <= cy + self.card_sz + self._s(18, 12):
+                return cname
+        return None
+
+    def _on_motion(self, ev):
+        if self.clickthrough or not self._win_mapped:
+            return
+        hit = self._hit_test_char(ev.y)
+        if hit != self._hovered_char:
+            self._hovered_char = hit
+            try:
+                self.canvas.config(cursor="hand2" if hit else "arrow")
+            except Exception:
+                pass
+            self._render()
+
+    def _on_leave(self, _ev):
+        if self._hovered_char is not None:
+            self._hovered_char = None
+            try:
+                self.canvas.config(cursor="arrow")
+            except Exception:
+                pass
+            if self._win_mapped:
+                self._render()
+
+    def _on_press(self, ev):
+        if self.clickthrough:
+            return
+        self._drag["pressed"] = True
+        self._drag["dragging"] = False
+        self._drag["sx"] = ev.x_root
+        self._drag["sy"] = ev.y_root
+        self._drag["ox"] = ev.x_root - self.pos_x
+        self._drag["oy"] = ev.y_root - self.pos_y
+
+    def _on_drag(self, ev):
+        if self.clickthrough or not self._drag["pressed"]:
+            return
+        if not self._drag["dragging"]:
+            if abs(ev.x_root - self._drag["sx"]) >= 5 or abs(ev.y_root - self._drag["sy"]) >= 5:
+                self._drag["dragging"] = True
+        if self._drag["dragging"]:
+            nx = max(0, min(self.screen_w - self.rail_w, ev.x_root - self._drag["ox"]))
+            ny = max(0, min(self.screen_h - self._s(90, 60), ev.y_root - self._drag["oy"]))
+            self.pos_x = nx
+            self.pos_y = ny
+            self._apply_geometry()
+            if self._use_layered and self._win_mapped and self._get_top_hwnd:
+                hwnd = self._get_top_hwnd(self.window)
+                if hwnd:
+                    self._presenter.update_alpha_or_pos(hwnd, self.pos_x, self.pos_y, 1.0)
+
+    def _on_release(self, ev):
+        if not self._drag["pressed"]:
+            return
+        was_dragging = self._drag["dragging"]
+        self._drag["pressed"] = False
+        self._drag["dragging"] = False
+        if was_dragging:
+            if self._on_position_changed:
+                self._on_position_changed(self.pos_x, self.pos_y)
+        else:
+            hit = self._hit_test_char(ev.y)
+            if hit and self._on_select_char:
+                self._on_select_char(hit)
+
+    def _on_right_click_ev(self, ev):
+        if self.clickthrough:
+            return
+        if self._on_right_click:
+            self._on_right_click(ev.x_root, ev.y_root)
+
+    def set_parent_visible(self, visible: bool):
+        self.parent_visible = bool(visible)
+        if not self.parent_visible:
+            self._hide_immediately()
+        else:
+            self._sync_visibility_target()
+
+    def set_enabled(self, enabled: bool):
+        flag = bool(enabled)
+        if flag == self.enabled:
+            return
+        self.enabled = flag
+        self._sync_visibility_target()
+
+    def reset_position_left(self):
+        self.pos_x = self._s(16, 10)
+        self.pos_y = max(self._s(64, 36), (self.screen_h - self.rail_h) // 2)
+        self._apply_geometry()
+        if self._win_mapped:
+            self._render()
+        if self._on_position_changed:
+            self._on_position_changed(self.pos_x, self.pos_y)
+
+    def on_new_fight_start(self):
+        self._entries = []
+        self._card_cur_y.clear()
+        self._card_target_y.clear()
+        self._card_disp_dmg.clear()
+        self._last_sig = None
+
+    def set_clickthrough(self, enabled: bool):
+        self.clickthrough = bool(enabled)
+        if self.clickthrough and self._hovered_char is not None:
+            self._hovered_char = None
+        if sys.platform == "win32" and self._get_top_hwnd:
+            try:
+                hwnd = self._get_top_hwnd(self.window)
+                if hwnd:
+                    user32 = ctypes.windll.user32
+                    user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+                    user32.GetWindowLongW.restype = ctypes.c_long
+                    user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+                    user32.SetWindowLongW.restype = ctypes.c_long
+                    user32.SetWindowPos.argtypes = [
+                        ctypes.c_void_p, ctypes.c_void_p,
+                        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                        ctypes.c_uint,
+                    ]
+                    user32.SetWindowPos.restype = ctypes.c_int
+
+                    GWL_EXSTYLE = -20
+                    WS_EX_LAYERED = 0x00080000
+                    WS_EX_TRANSPARENT = 0x00000020
+                    SWP_FLAGS = 0x0002 | 0x0001 | 0x0004 | 0x0010 | 0x0020
+
+                    style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                    if self.clickthrough:
+                        new_style = style | WS_EX_LAYERED | WS_EX_TRANSPARENT
+                    else:
+                        new_style = (style | WS_EX_LAYERED) & ~WS_EX_TRANSPARENT
+                    user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_style)
+                    user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FLAGS)
+            except Exception:
+                pass
+
+    def lift_topmost(self):
+        if self._win_mapped and not self.clickthrough:
+            try:
+                self.window.attributes("-topmost", True)
+                self.window.lift()
+            except Exception:
+                pass
+
+    def _ensure_mapped(self):
+        if self._win_mapped:
+            return
+        self._win_mapped = True
+        self._apply_geometry()
+        if self._set_taskbar_visibility:
+            self._set_taskbar_visibility(self.window, show=False)
+        self.window.deiconify()
+        self.window.update_idletasks()
+        if self._set_taskbar_visibility:
+            self._set_taskbar_visibility(self.window, show=False)
+        self.window.attributes("-topmost", True)
+        self.window.lift()
+        self.set_clickthrough(self.clickthrough)
+
+    def _hide_immediately(self):
+        self._cancel_anim()
+        self._reveal_progress = 0.0
+        self._reveal_target = 0.0
+        if self._win_mapped:
+            self._win_mapped = False
+            try:
+                self.window.withdraw()
+            except Exception:
+                pass
+
+    def _cancel_anim(self):
+        if self._anim_after_id is not None:
+            try:
+                self.window.after_cancel(self._anim_after_id)
+            except Exception:
+                pass
+            self._anim_after_id = None
+
+    def cleanup(self):
+        self._hide_immediately()
+        if hasattr(self, "_presenter") and self._presenter:
+            try:
+                self._presenter.cleanup()
+            except Exception:
+                pass
+
+    def _sync_visibility_target(self):
+        should_show = bool(self.parent_visible and self.enabled and self._is_combat and self._entries)
+        new_target = 1.0 if should_show else 0.0
+        if new_target > 0.5:
+            self._render_entries = list(self._entries)
+            self._ensure_mapped()
+        if new_target != self._reveal_target:
+            self._reveal_target = new_target
+            if self._win_mapped:
+                self._schedule_anim()
+        elif should_show and self._win_mapped:
+            self._schedule_anim()
+
+    def update_party(self, entries: list, is_combat: bool, focused_char: str = None):
+        """Atualiza o ranking da equipe (lista ordenada decrescente [(name, dmg, breed_id)])."""
+        cleaned = [(str(n), max(0, int(d)), b) for n, d, b in (entries or ())[:6]]
+        sig = (bool(is_combat), focused_char, tuple(cleaned))
+        if sig == self._last_sig:
+            return
+        self._last_sig = sig
+
+        self._is_combat = bool(is_combat)
+        self._focused_char = focused_char
+        self._entries = cleaned
+
+        if cleaned:
+            self._render_entries = list(cleaned)
+            active_names = set()
+            for idx, (cname, dmg, _br) in enumerate(cleaned):
+                active_names.add(cname)
+                ty = float(self.pad_t + idx * self.slot_step)
+                self._card_target_y[cname] = ty
+                if cname not in self._card_cur_y:
+                    # Novo aliado surge suavemente no próprio slot
+                    self._card_cur_y[cname] = ty
+                if cname not in self._card_disp_dmg:
+                    self._card_disp_dmg[cname] = float(dmg)
+            for old_name in list(self._card_cur_y.keys()):
+                if old_name not in active_names:
+                    self._card_cur_y.pop(old_name, None)
+                    self._card_target_y.pop(old_name, None)
+                    self._card_disp_dmg.pop(old_name, None)
+
+        self._sync_visibility_target()
+        if self._win_mapped:
+            self._render()
+
+    def _schedule_anim(self):
+        if self._anim_after_id is not None or not self._win_mapped:
+            return
+        self._last_anim_ts = time.perf_counter()
+        try:
+            self._anim_after_id = self.window.after(MONO_ANIM_TICK_MS, self._anim_tick)
+        except Exception:
+            self._anim_after_id = None
+
+    def _anim_tick(self):
+        self._anim_after_id = None
+        if not self._win_mapped or not self.parent_visible:
+            return
+
+        now = time.perf_counter()
+        dt = max(0.004, min(0.08, now - self._last_anim_ts))
+        self._last_anim_ts = now
+        needs_more = False
+
+        # 1. Animação de entrada (cima -> baixo) e saída (baixo -> cima)
+        if abs(self._reveal_target - self._reveal_progress) > 0.004:
+            dur = 0.24 if self._reveal_target > self._reveal_progress else 0.20
+            step = dt / dur
+            if self._reveal_target > self._reveal_progress:
+                self._reveal_progress = min(1.0, self._reveal_progress + step)
+            else:
+                self._reveal_progress = max(0.0, self._reveal_progress - step)
+            if abs(self._reveal_target - self._reveal_progress) > 0.004:
+                needs_more = True
+        else:
+            self._reveal_progress = self._reveal_target
+
+        # 2. Troca simultânea deslizante de posição Y + contagem suave do dano
+        k_pos = 1.0 - math.exp(-dt * 15.5)
+        k_num = 1.0 - math.exp(-dt * 14.0)
+        for cname, dmg, _br in self._render_entries:
+            ty = self._card_target_y.get(cname, float(self.pad_t))
+            cy = self._card_cur_y.get(cname, ty)
+            if abs(ty - cy) > 0.35:
+                self._card_cur_y[cname] = cy + (ty - cy) * k_pos
+                needs_more = True
+            else:
+                self._card_cur_y[cname] = ty
+
+            cd = self._card_disp_dmg.get(cname, float(dmg))
+            if abs(float(dmg) - cd) > 0.9:
+                self._card_disp_dmg[cname] = cd + (float(dmg) - cd) * k_num
+                needs_more = True
+            else:
+                self._card_disp_dmg[cname] = float(dmg)
+
+        # Se recolheu totalmente até 0, oculta a janela e zera CPU
+        if self._reveal_target <= 0.0 and self._reveal_progress <= 0.005:
+            self._reveal_progress = 0.0
+            self._win_mapped = False
+            try:
+                self.window.withdraw()
+            except Exception:
+                pass
+            return
+
+        self._render()
+
+        if needs_more:
+            try:
+                self._anim_after_id = self.window.after(MONO_ANIM_TICK_MS, self._anim_tick)
+            except Exception:
+                self._anim_after_id = None
+
+    def _resolve_avatar_path(self, name: str, breed_id):
+        if self._find_avatar_file:
+            try:
+                p = self._find_avatar_file(name, breed_id)
+                if p and os.path.isfile(p):
+                    return p
+            except Exception:
+                pass
+        # Fallback local lendo avatares/ diretamente
+        av_dir = os.path.join(self.base_dir, "avatares")
+        if self._resource_resolver and not os.path.isdir(av_dir):
+            av_dir = self._resource_resolver("avatares")
+        if not os.path.isdir(av_dir):
+            return None
+        cands = [str(name)]
+        if breed_id is not None:
+            b_str = str(breed_id).strip()
+            cname = _RAIL_FALLBACK_CLASS_NAMES.get(b_str)
+            if cname:
+                cands.append(cname)
+        for c in cands:
+            for ext in (".png", ".jpg", ".jpeg"):
+                fp = os.path.join(av_dir, f"{c}{ext}")
+                if os.path.isfile(fp):
+                    return fp
+        return None
+
+    def _get_card_tile_pil(self, name: str, breed_id, is_mvp: bool, is_focused: bool, is_hovered: bool) -> Image.Image:
+        sz = self.card_sz
+        b_key = str(breed_id).strip() if breed_id is not None else None
+        cache_key = (name, b_key, sz, bool(is_mvp), bool(is_focused), bool(is_hovered))
+        cached = self._tile_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        av_path = self._resolve_avatar_path(name, b_key)
+        is_fallback = False
+        inner_sz = max(16, sz - 4)
+        rad_in = max(4, self._s(7, 4))
+        rad_out = max(5, self._s(9, 5))
+
+        if av_path:
+            try:
+                with Image.open(av_path) as raw:
+                    im = raw.convert("RGBA").resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
+            except Exception:
+                im = None
+                is_fallback = True
+        else:
+            im = None
+            is_fallback = True
+
+        if im is None:
+            im = Image.new("RGBA", (inner_sz, inner_sz), (26, 32, 44, 255))
+            d_fb = ImageDraw.Draw(im)
+            letter = (name[:1] or "?").upper()
+            f_fb = _FontCache.get("ui_bold", max(12, int(inner_sz * 0.45)))
+            d_fb.text((inner_sz // 2, inner_sz // 2), letter, font=f_fb, fill=MONO_COLOR_TEXT_GOLD, anchor="mm")
+
+        # Máscara arredondada 4x supersampled para o retrato interno
+        m = Image.new("L", (inner_sz * 4, inner_sz * 4), 0)
+        ImageDraw.Draw(m).rounded_rectangle(
+            (0, 0, inner_sz * 4 - 1, inner_sz * 4 - 1), radius=rad_in * 4, fill=255
+        )
+        m = m.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
+
+        # Tile com sombra suave embutida (margem de sombra = 6px em cada lado)
+        sp = self._s(6, 4)
+        tw = sz + sp * 2
+        th = sz + sp * 2
+        tile = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
+
+        shad = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
+        ImageDraw.Draw(shad).rounded_rectangle(
+            (sp - 1, sp + 2, sp + sz + 1, sp + sz + 3),
+            radius=rad_out,
+            fill=(0, 0, 0, 195),
+        )
+        shad = shad.filter(ImageFilter.GaussianBlur(radius=max(2, self._s(4.5, 2))))
+        tile = Image.alpha_composite(tile, shad)
+
+        body = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+        ImageDraw.Draw(body).rounded_rectangle((0, 0, sz - 1, sz - 1), radius=rad_out, fill=(14, 17, 24, 246))
+        body.paste(im, (2, 2), mask=m)
+
+        # Borda 4x supersampled (dourada no MVP, grafite refinado nos demais)
+        if is_mvp:
+            b_col = (218, 190, 104, 252)
+            bw = 7
+        elif is_hovered or is_focused:
+            b_col = (164, 174, 196, 220)
+            bw = 6
+        else:
+            b_col = (86, 96, 114, 185)
+            bw = 5
+        b_hi = Image.new("RGBA", (sz * 4, sz * 4), (0, 0, 0, 0))
+        ImageDraw.Draw(b_hi).rounded_rectangle(
+            (2, 2, sz * 4 - 3, sz * 4 - 3), radius=rad_out * 4, outline=b_col, width=bw
+        )
+        body = Image.alpha_composite(body, b_hi.resize((sz, sz), Image.Resampling.LANCZOS))
+        tile.alpha_composite(body, (sp, sp))
+
+        # Regra do projeto: NUNCA fazer cache de avatares fallback (letra inicial)
+        if not is_fallback:
+            if len(self._tile_cache) > 96:
+                self._tile_cache.clear()
+            self._tile_cache[cache_key] = tile
+        return tile
+
+    @staticmethod
+    def _format_rail_dmg(val: int) -> str:
+        iv = max(0, int(round(val)))
+        if iv >= 1_000_000:
+            return f"{iv / 1_000_000:.2f}M".replace(".00M", "M")
+        return format_thousands(iv)
+
+    @staticmethod
+    def _draw_rail_text(img: Image.Image, x: int, y: int, text: str, font, fill_rgb):
+        # Sombra suave multi-passe garante leitura impecável com fundo 0% opacidade sobre qualquer mapa
+        sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sh)
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (0, 2)):
+            sd.text((x + dx, y + dy), text, font=font, fill=(6, 8, 12, 225), anchor="mm")
+        sh = sh.filter(ImageFilter.GaussianBlur(radius=1.5))
+        img.alpha_composite(sh)
+        d = ImageDraw.Draw(img)
+        d.text((x, y + 1), text, font=font, fill=(6, 8, 12, 235), anchor="mm")
+        d.text((x, y), text, font=font, fill=(*fill_rgb, 255), anchor="mm")
+
+    def compose_frame(self) -> Image.Image:
+        """Compõe o frame RGBA 32-bit com fundo 100% transparente (opacidade 0%)."""
+        frame = Image.new("RGBA", (self.rail_w, self.rail_h), (0, 0, 0, 0))
+        if not self._render_entries or self._reveal_progress <= 0.005:
+            return frame
+
+        sp = self._s(6, 4)
+        f_dmg = _FontCache.get("ui_bold", self._s(11, 8))
+        top_dmg = self._render_entries[0][1] if self._render_entries else 0
+        mvp_name = self._render_entries[0][0] if (self._render_entries and top_dmg > 0) else None
+
+        # Z-order inteligente na troca de posição: quem está SUBINDO passa pela frente!
+        draw_items = []
+        for idx, (cname, dmg, breed_id) in enumerate(self._render_entries):
+            ty = self._card_target_y.get(cname, float(self.pad_t + idx * self.slot_step))
+            cy = self._card_cur_y.get(cname, ty)
+            moving_up = 1 if (cy > ty + 0.5) else 0
+            draw_items.append((moving_up, idx, cname, dmg, breed_id, cy))
+        draw_items.sort(key=lambda it: (it[0], it[1]))
+
+        p = max(0.0, min(1.0, self._reveal_progress))
+        for _moving_up, idx, cname, dmg, breed_id, cy in draw_items:
+            # Revelação escalonada de cima para baixo (ease-out cúbico)
+            if p >= 0.999:
+                e = 1.0
+            else:
+                stagger = idx * 0.055
+                t_i = max(0.0, min(1.0, (p - stagger) / max(0.15, 1.0 - 5 * 0.055)))
+                e = 1.0 - ((1.0 - t_i) ** 3)
+            if e <= 0.01:
+                continue
+
+            # Deslize vertical suave de cima para baixo durante entrada/saída
+            slide_off = -self.slot_step * 0.65 * (1.0 - e)
+            y_draw = int(round(cy + slide_off))
+            x_card = self.pad_l
+
+            is_mvp = (cname == mvp_name)
+            is_focused = (cname == self._focused_char)
+            is_hovered = (cname == self._hovered_char)
+
+            # Compõe em camada do card quando parcialmente transparente na animação
+            if e < 0.995:
+                card_layer = Image.new("RGBA", (self.rail_w, self.rail_h), (0, 0, 0, 0))
+                target_img = card_layer
+            else:
+                card_layer = None
+                target_img = frame
+
+            # Traço vertical dourado discreto (3px) indicando o aliado focado no Modo Foco
+            if is_focused:
+                d_tk = ImageDraw.Draw(target_img)
+                tk_w = max(2, self._s(3, 2))
+                tk_x = max(1, x_card - self._s(7, 5))
+                tk_pad = self._s(9, 6)
+                d_tk.rounded_rectangle(
+                    (tk_x, y_draw + tk_pad, tk_x + tk_w, y_draw + self.card_sz - tk_pad),
+                    radius=max(1, tk_w // 2),
+                    fill=(224, 194, 106, 245),
+                )
+
+            tile = self._get_card_tile_pil(cname, breed_id, is_mvp=is_mvp, is_focused=is_focused, is_hovered=is_hovered)
+            target_img.alpha_composite(tile, (x_card - sp, y_draw - sp))
+
+            # Dano tabulado diretamente abaixo do card (sombra suave para legibilidade em opacidade 0%)
+            disp_v = self._card_disp_dmg.get(cname, float(dmg))
+            dmg_txt = self._format_rail_dmg(disp_v)
+            txt_col = (232, 204, 114) if is_mvp else MONO_COLOR_TEXT_WHITE
+            tx = x_card + (self.card_sz // 2)
+            ty_txt = y_draw + self.card_sz + self._s(11, 8)
+            self._draw_rail_text(target_img, tx, ty_txt, dmg_txt, f_dmg, txt_col)
+
+            if card_layer is not None:
+                alpha_ch = card_layer.getchannel("A").point(lambda a, sc=e: int(a * sc))
+                card_layer.putalpha(alpha_ch)
+                frame = Image.alpha_composite(frame, card_layer)
+
+        return frame
+
+    def _render(self):
+        if not self._win_mapped:
+            return
+        frame_rgba = self.compose_frame()
+
+        if self._use_layered and self._get_top_hwnd:
+            hwnd = self._get_top_hwnd(self.window)
+            if hwnd and self._presenter.present(hwnd, frame_rgba, self.pos_x, self.pos_y, 1.0):
+                return
+            self._use_layered = False
+            self._presenter.cleanup()
+            try:
+                self.window.attributes("-transparentcolor", MONO_CHROMA_KEY)
+            except Exception:
+                pass
+
+        bg_chroma = Image.new("RGBA", frame_rgba.size, (0, 0, 1, 255))
+        flat = Image.alpha_composite(bg_chroma, frame_rgba).convert("RGB")
+        self._fallback_tk_img = ImageTk.PhotoImage(flat)
+        self.canvas.delete("rail_dyn")
+        self.canvas.create_image(0, 0, image=self._fallback_tk_img, anchor="nw", tags="rail_dyn")
+
+
 class MonoAccountOverlay:
     """
     Janela de overlay independente para o Modo Monoconta.
@@ -776,11 +1475,17 @@ class MonoAccountOverlay:
         on_target_char_changed=None,
         on_auto_switch_changed=None,
         on_hero_chars_changed=None,
+        find_avatar_file=None,
+        on_party_rail_changed=None,
+        on_party_rail_position_changed=None,
         initial_x=None,
         initial_y=None,
         initial_records=None,
         initial_auto_switch=False,
-        initial_hero_chars=None
+        initial_hero_chars=None,
+        initial_party_rail_enabled=None,
+        initial_party_rail_x=None,
+        initial_party_rail_y=None,
     ):
         self.root = root
         self.base_dir = base_dir
@@ -795,6 +1500,8 @@ class MonoAccountOverlay:
         self._on_target_char_changed = on_target_char_changed
         self._on_auto_switch_changed = on_auto_switch_changed
         self._on_hero_chars_changed = on_hero_chars_changed
+        self._on_party_rail_changed = on_party_rail_changed
+        self._on_party_rail_position_changed = on_party_rail_position_changed
 
         self.icon_manager = SkillIconManager(base_dir, resource_resolver=resource_resolver)
         self._presenter = _Win32LayeredPresenter()
@@ -901,6 +1608,8 @@ class MonoAccountOverlay:
         self._record_box_pil = None
         self._hover_controls_pil = None
         self._auto_badge_pil = None
+        if hasattr(self, "party_rail") and self.party_rail is not None:
+            self.party_rail.update_scale(self.ui_scale, self.screen_w, self.screen_h)
         self._card_bg_cache = {}
         self._prog_bar_cache = {}
         self._text_sprite_cache = {}
@@ -913,6 +1622,26 @@ class MonoAccountOverlay:
         self._popup_close_after = None
         self._popup_char_rows = []
         self._auto_badge_pil = None
+        self.party_rail_enabled = (
+            bool(initial_party_rail_enabled)
+            if initial_party_rail_enabled is not None
+            else bool(self.auto_switch_enabled)
+        )
+        self.party_rail = VerticalPartyRailOverlay(
+            root=self.root,
+            base_dir=self.base_dir,
+            ui_scale=self.ui_scale,
+            resource_resolver=resource_resolver,
+            find_avatar_file=find_avatar_file,
+            get_top_hwnd=self._get_top_hwnd,
+            set_taskbar_visibility=self._set_taskbar_visibility,
+            on_select_char=self._select_char_from_menu,
+            on_right_click=self._show_context_popup,
+            on_position_changed=self._on_party_rail_position_changed,
+            initial_enabled=self.party_rail_enabled,
+            initial_x=initial_party_rail_x,
+            initial_y=initial_party_rail_y,
+        )
         self._bind_events()
         self._apply_geometry()
 
@@ -953,6 +1682,8 @@ class MonoAccountOverlay:
         self._record_box_pil = None
         self._hover_controls_pil = None
         self._auto_badge_pil = None
+        if hasattr(self, "party_rail") and self.party_rail is not None:
+            self.party_rail.update_scale(self.ui_scale, self.screen_w, self.screen_h)
 
     # ============================== CONTROLE DE JANELA ==============================
 
@@ -1469,6 +2200,20 @@ class MonoAccountOverlay:
             w_h.bind("<Leave>", lambda e: _hl_heroes_row(False))
             w_h.bind("<Button-1>", _open_heroes_sub_here)
 
+        # Toggle discreto: Ranking Vertical (Equipe)
+        rail_is_on = bool(self.party_rail_enabled)
+        rail_txt = "☰ Ranking Vertical (Equipe): ON" if rail_is_on else "☰ Ranking Vertical (Equipe): OFF"
+        rail_fg = "#4caf7d" if rail_is_on else "#cccccc"
+        rail_lbl = tk.Label(
+            inner, text=rail_txt, bg="#1a1a20", fg=rail_fg,
+            font=("Segoe UI", 9, "bold" if rail_is_on else "normal"),
+            anchor="w", padx=10, pady=5, cursor="hand2"
+        )
+        rail_lbl.pack(fill="x")
+        rail_lbl.bind("<Enter>", lambda e, w=rail_lbl: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a")))
+        rail_lbl.bind("<Leave>", lambda e, w=rail_lbl, f=rail_fg: w.config(bg="#1a1a20", fg=f))
+        rail_lbl.bind("<Button-1>", lambda e: _run_action(self._toggle_party_rail_from_menu))
+
         tk.Frame(inner, bg="#2c2c38", height=1).pack(fill="x", padx=6, pady=3)
 
         def _add_item(label_txt, callback, fg_color="#ffffff"):
@@ -1616,6 +2361,8 @@ class MonoAccountOverlay:
         self.window.attributes("-topmost", True)
         self.window.lift()
         self.set_clickthrough(self.clickthrough)
+        if self.party_rail is not None:
+            self.party_rail.set_parent_visible(True)
         self._render()
         self._schedule_anim()
 
@@ -1636,6 +2383,11 @@ class MonoAccountOverlay:
             except Exception:
                 pass
             self._anim_after_id = None
+        if hasattr(self, "party_rail") and self.party_rail is not None:
+            try:
+                self.party_rail.cleanup()
+            except Exception:
+                pass
         if hasattr(self, "_presenter") and self._presenter:
             try:
                 self._presenter.cleanup()
@@ -1644,6 +2396,8 @@ class MonoAccountOverlay:
 
     def hide(self):
         self._close_context_popup()
+        if hasattr(self, "party_rail") and self.party_rail is not None:
+            self.party_rail.set_parent_visible(False)
         if not self.visible:
             return
         self.visible = False
@@ -1664,6 +2418,8 @@ class MonoAccountOverlay:
                 self.window.lift()
             except Exception:
                 pass
+            if hasattr(self, "party_rail") and self.party_rail is not None:
+                self.party_rail.lift_topmost()
 
     def set_clickthrough(self, enabled: bool):
         changed = (bool(enabled) != self.clickthrough)
@@ -1707,6 +2463,8 @@ class MonoAccountOverlay:
                     )
             except Exception:
                 pass
+        if hasattr(self, "party_rail") and self.party_rail is not None:
+            self.party_rail.set_clickthrough(self.clickthrough)
         if self.visible and changed:
             self._render()
 
@@ -1731,6 +2489,7 @@ class MonoAccountOverlay:
                     self._auto_active_char = ""
                 elif not self._auto_active_char and self.target_char_pref in self.hero_chars:
                     self._auto_active_char = self.target_char_pref
+            self.set_party_rail_enabled(flag)
             self._last_data_sig = None
 
     def set_hero_chars(self, hero_chars):
@@ -1740,6 +2499,20 @@ class MonoAccountOverlay:
             if self.auto_switch_enabled and not self.hero_chars:
                 self._auto_active_char = ""
             self._last_data_sig = None
+
+    def set_party_rail_enabled(self, enabled: bool):
+        flag = bool(enabled)
+        if flag != self.party_rail_enabled:
+            self.party_rail_enabled = flag
+            self._last_data_sig = None
+        if hasattr(self, "party_rail") and self.party_rail is not None:
+            self.party_rail.set_enabled(flag)
+
+    def _toggle_party_rail_from_menu(self):
+        new_val = not bool(self.party_rail_enabled)
+        self.set_party_rail_enabled(new_val)
+        if self._on_party_rail_changed:
+            self._on_party_rail_changed(new_val)
 
     def _get_fight_baseline(self, char_name: str) -> int:
         if not char_name:
@@ -1795,6 +2568,8 @@ class MonoAccountOverlay:
         self._is_combat_active = True
         self._last_data_sig = None
         self._target_alpha = MONO_ACTIVE_ALPHA
+        if hasattr(self, "party_rail") and self.party_rail is not None:
+            self.party_rail.on_new_fight_start()
         content_h = 0 if self.active_char else self._s(48, 32)
         self.cur_height = min(self.cards_start_y + content_h + self.shadow_pad, self.max_height)
         if self.visible:
@@ -1946,6 +2721,16 @@ class MonoAccountOverlay:
             if c_sum > 0:
                 tracked_totals[cname] = c_sum
 
+        # Ranking ao vivo da equipe aliada (até 6 aliados em ordem decrescente de dano)
+        party_ranking = []
+        if is_active and active_roster:
+            for cname in active_roster:
+                c_turns = dmg_map.get(cname) or {}
+                c_dmg = sum(int(v) for v in c_turns.values() if int(v) > 0)
+                party_ranking.append((cname, c_dmg, char_class_map.get(cname)))
+            party_ranking.sort(key=lambda item: (-item[1], item[0].lower()))
+            party_ranking = party_ranking[:6]
+
         return {
             "is_active": is_active,
             "char_name": char_name,
@@ -1957,6 +2742,7 @@ class MonoAccountOverlay:
             "turn_order": visible_order,
             "turns": visible_turns,
             "tracked_totals": tracked_totals,
+            "party_ranking": party_ranking,
         }
 
     def update_from_snapshot(self, snap: dict, active_roster_fn=None):
@@ -1967,6 +2753,14 @@ class MonoAccountOverlay:
         visible_turn_order = vm["turn_order"] if is_combat else []
         visible_turns = vm["turns"] if is_combat else {}
         tracked_totals = vm.get("tracked_totals") or {}
+
+        # Atualiza sempre a barra vertical de equipe antes do early-return (ex.: quando #2 passa #1)
+        if hasattr(self, "party_rail") and self.party_rail is not None:
+            self.party_rail.update_party(
+                vm.get("party_ranking") or [],
+                is_combat=is_combat,
+                focused_char=vm["char_name"],
+            )
 
         # Captura baselines pré-luta e persiste recordes de todos os Heróis monitorados
         for cname, c_total in tracked_totals.items():

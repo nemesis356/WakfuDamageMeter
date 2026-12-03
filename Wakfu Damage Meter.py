@@ -49,7 +49,7 @@ from janela_configuracoes import open_settings_window
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "1.7.2.0"
+APP_VERSION = "1.7.3.0"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
 
@@ -2163,6 +2163,9 @@ class OverlayApp:
         self.mono_target_char = ""
         self.mono_auto_switch = False
         self.mono_hero_chars = set()
+        self.mono_party_rail_enabled = False
+        self.mono_party_rail_x = None
+        self.mono_party_rail_y = None
         self.mono_x = None
         self.mono_y = None
         self.mono_records = {}
@@ -2245,11 +2248,17 @@ class OverlayApp:
                 on_target_char_changed=self._on_mono_target_char_changed,
                 on_auto_switch_changed=self._on_mono_auto_switch_changed,
                 on_hero_chars_changed=self._on_mono_hero_chars_changed,
+                find_avatar_file=self._find_avatar_file,
+                on_party_rail_changed=self._on_mono_party_rail_changed,
+                on_party_rail_position_changed=self._on_mono_party_rail_position_changed,
                 initial_x=self.mono_x,
                 initial_y=self.mono_y,
                 initial_records=self.mono_records,
                 initial_auto_switch=self.mono_auto_switch,
-                initial_hero_chars=self.mono_hero_chars
+                initial_hero_chars=self.mono_hero_chars,
+                initial_party_rail_enabled=self.mono_party_rail_enabled,
+                initial_party_rail_x=self.mono_party_rail_x,
+                initial_party_rail_y=self.mono_party_rail_y
             )
             self.mono_overlay.set_target_char(self.mono_target_char)
 
@@ -2365,8 +2374,10 @@ class OverlayApp:
     def _on_mono_auto_switch_changed(self, enabled: bool):
         flag = bool(enabled)
         self.mono_auto_switch = flag
+        self.mono_party_rail_enabled = flag
         if self.mono_overlay is not None:
             self.mono_overlay.set_auto_switch(flag)
+            self.mono_overlay.set_party_rail_enabled(flag)
             if self.display_mode == "monoconta":
                 snap_now = self.state.snapshot()
                 self.mono_overlay.update_from_snapshot(snap_now, active_roster_fn=self._get_active_roster)
@@ -2377,6 +2388,22 @@ class OverlayApp:
             except Exception:
                 pass
         self._last_fast_ui_key = None
+        self._save_config()
+
+    def _on_mono_party_rail_changed(self, enabled: bool):
+        flag = bool(enabled)
+        self.mono_party_rail_enabled = flag
+        if self.mono_overlay is not None:
+            self.mono_overlay.set_party_rail_enabled(flag)
+            if self.display_mode == "monoconta":
+                snap_now = self.state.snapshot()
+                self.mono_overlay.update_from_snapshot(snap_now, active_roster_fn=self._get_active_roster)
+        self._last_fast_ui_key = None
+        self._save_config()
+
+    def _on_mono_party_rail_position_changed(self, x: int, y: int):
+        self.mono_party_rail_x = int(x)
+        self.mono_party_rail_y = int(y)
         self._save_config()
 
     def _on_mono_hero_chars_changed(self, hero_chars):
@@ -2418,6 +2445,7 @@ class OverlayApp:
             self._set_taskbar_visibility(self.root, show=False)
             self.mono_overlay.set_target_char(self.mono_target_char)
             self.mono_overlay.set_auto_switch(self.mono_auto_switch)
+            self.mono_overlay.set_party_rail_enabled(self.mono_party_rail_enabled)
             self.mono_overlay.set_hero_chars(self.mono_hero_chars)
             self.mono_overlay.set_clickthrough(self.clickthrough)
             self.mono_overlay.show()
@@ -3512,6 +3540,9 @@ del "%~f0"
             self.display_mode = "monoconta" if raw_mode == "monoconta" else "classic"
             self.mono_target_char = str(data.get("mono_target_char", "") or "").strip()
             self.mono_auto_switch = bool(data.get("mono_auto_switch", False))
+            self.mono_party_rail_enabled = bool(data.get("mono_party_rail_enabled", self.mono_auto_switch))
+            self.mono_party_rail_x = data.get("mono_party_rail_x") if isinstance(data.get("mono_party_rail_x"), int) else None
+            self.mono_party_rail_y = data.get("mono_party_rail_y") if isinstance(data.get("mono_party_rail_y"), int) else None
             raw_heroes = data.get("mono_hero_chars", [])
             if isinstance(raw_heroes, list):
                 self.mono_hero_chars = {str(c).strip() for c in raw_heroes if str(c).strip()}
@@ -3559,6 +3590,9 @@ del "%~f0"
                 "display_mode": self.display_mode,
                 "mono_target_char": self.mono_target_char,
                 "mono_auto_switch": bool(self.mono_auto_switch),
+                "mono_party_rail_enabled": bool(self.mono_party_rail_enabled),
+                "mono_party_rail_x": self.mono_party_rail_x,
+                "mono_party_rail_y": self.mono_party_rail_y,
                 "mono_hero_chars": sorted(self.mono_hero_chars),
                 "mono_x": self.mono_x,
                 "mono_y": self.mono_y,
@@ -3929,16 +3963,16 @@ del "%~f0"
                 hero_sig = tuple(sorted(self.mono_hero_chars))
                 fast_mono_key = (
                     self.state.version, self.display_mode,
-                    self.mono_target_char, self.mono_auto_switch, hero_sig,
-                    self.clickthrough
+                    self.mono_target_char, self.mono_auto_switch, self.mono_party_rail_enabled,
+                    hero_sig, self.clickthrough
                 )
                 if fast_mono_key != self._last_fast_ui_key:
                     snap = self.state.snapshot()
                     self.mono_overlay.update_from_snapshot(snap, active_roster_fn=self._get_active_roster)
                     self._last_fast_ui_key = (
                         snap["version"], self.display_mode,
-                        self.mono_target_char, self.mono_auto_switch, hero_sig,
-                        self.clickthrough
+                        self.mono_target_char, self.mono_auto_switch, self.mono_party_rail_enabled,
+                        hero_sig, self.clickthrough
                     )
             else:
                 fast_ui_key = (
@@ -4291,7 +4325,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_1_7_2_0")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_1_7_3_0")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

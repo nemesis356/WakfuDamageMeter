@@ -1,6 +1,15 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.2.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.3.0`).
+
+## [1.7.3.0] - 2026-12-02
+
+### Adicionado
+* **Barra Vertical Flutuante de Equipe no Modo Foco (`VerticalPartyRailOverlay` em `modo_monoconta.py`):** Nova aba vertical discreta no canto esquerdo da tela com **fundo 100% transparente (opacidade 0%)** em RGBA 32-bit (`UpdateLayeredWindow`), exibindo apenas os cards arredondados dos aliados do combate (até 6 aliados: jogadores humanos + Companheiros marcados) com sombra suave e dano tabulado abaixo, `#1 MVP` com moldura e dano dourados e traço vertical dourado indicando o aliado focado.
+* **Animações suaves sob demanda (`0% CPU` em repouso):** Entrada deslizante escalonada **de cima para baixo** ao iniciar o combate / ativar, recolhimento suave **de baixo para cima** ao fim da luta (tela livre fora de combate) e **troca simultânea deslizante de posição** em ordem decrescente sempre que um aliado ultrapassa outro em dano (com quem sobe passando à frente).
+* **Ativação inteligente e interação completa:** Liga/desliga automaticamente junto com a **Troca Automática (Heróis)** e oferece sobrescrita rápida pelo menu de botão direito do Modo Foco (`☰ Ranking Vertical (Equipe): ON/OFF`). Clicar em qualquer card foca aquele aliado no Modo Foco (sem desligar o `AUTO`), arrastar salva a posição no JSON e o overlay obedece automaticamente ao Click-through (`Ctrl+F12`).
+
+---
 
 ## [1.7.2.0] - 2026-12-02
 
