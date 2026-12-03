@@ -388,14 +388,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   .sidebar-footer {
     padding: 11px 14px;
-    border-top: 1px solid var(--border);
-    display: grid;
+    border-top: 1px solid rgba(244, 63, 94, 0.28);
+    background: rgba(244, 63, 94, 0.08);
+    display: none;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-  .sidebar-footer.delete-bar {
-    background: rgba(244, 63, 94, 0.08);
-    border-top-color: rgba(244, 63, 94, 0.28);
+  .sidebar-footer.open {
+    display: grid;
   }
   .util-btn {
     height: 34px;
@@ -1108,11 +1108,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
     <div class="fight-list" id="fightList"></div>
 
-    <div class="sidebar-footer" id="sidebarFooter">
-      <button class="util-btn" id="btnExport">Exportar JSON</button>
-      <button class="util-btn" id="btnImport">Importar JSON</button>
-      <input type="file" id="importFileInput" accept=".json" style="display:none" />
-    </div>
+    <div class="sidebar-footer" id="sidebarFooter"></div>
   </aside>
 
   <main class="main" id="mainStage">
@@ -1448,7 +1444,7 @@ function renderSidebarFooter() {
 
   const footer = document.getElementById("sidebarFooter");
   if (selectMode) {
-    footer.classList.add("delete-bar");
+    footer.classList.add("open");
     const n = selectedIds.size;
     footer.innerHTML = `
       <button class="util-btn" id="btnSelCancel">Cancelar</button>
@@ -1470,37 +1466,8 @@ function renderSidebarFooter() {
       document.getElementById("modalDelete").classList.add("open");
     };
   } else {
-    footer.classList.remove("delete-bar");
-    footer.innerHTML = `
-      <button class="util-btn" id="btnExport">Exportar JSON</button>
-      <button class="util-btn" id="btnImport">Importar JSON</button>
-      <input type="file" id="importFileInput" accept=".json" style="display:none" />
-    `;
-    document.getElementById("btnExport").onclick = () => {
-      window.location.href = "/api/export";
-      showToast("Backup JSON exportado");
-    };
-    const fileInput = document.getElementById("importFileInput");
-    document.getElementById("btnImport").onclick = () => fileInput.click();
-    fileInput.onchange = async (ev) => {
-      const file = ev.target.files && ev.target.files[0];
-      if (!file) return;
-      try {
-        const txt = await file.text();
-        const res = await apiJson("/api/import", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: txt,
-        });
-        showToast(`${res.imported || 0} combate(s) importado(s)`);
-        lastListSignature = "";
-        await loadFights();
-      } catch (e) {
-        showToast("Arquivo JSON inválido");
-      } finally {
-        fileInput.value = "";
-      }
-    };
+    footer.classList.remove("open");
+    footer.innerHTML = "";
   }
 }
 
@@ -1912,10 +1879,17 @@ document.getElementById("btnCumul").onclick = () => { chartMode = "cumul"; if (c
 document.getElementById("btnTabSkills").onclick = () => { drillTab = "skills"; if (currentFight) renderDrilldown(currentFight); };
 document.getElementById("btnTabTargets").onclick = () => { drillTab = "targets"; if (currentFight) renderDrilldown(currentFight); };
 
-// Heartbeat leve para encerrar processo filho imediatamente quando a janela fechar
-setInterval(() => {
-  fetch("/api/heartbeat", { method: "POST" }).catch(() => {});
-}, 2500);
+// Heartbeat leve: encerra a janela imediatamente se o Wakfu Damage Meter for fechado
+setInterval(async () => {
+  try {
+    const r = await fetch("/api/heartbeat", { method: "POST" });
+    if (!r.ok) { window.close(); return; }
+    const d = await r.json();
+    if (d && d.shutdown) window.close();
+  } catch (e) {
+    window.close();
+  }
+}, 1200);
 window.addEventListener("beforeunload", () => {
   try { navigator.sendBeacon("/api/closing"); } catch (e) {}
 });
@@ -1943,6 +1917,7 @@ class DashboardServer:
         self.icon_mgr = mm.SkillIconManager(self.base_dir)
         self.last_heartbeat = time.monotonic()
         self.closing_event = threading.Event()
+        self.shutdown_event = threading.Event()
         self.httpd = None
         self.port = 0
 
@@ -2066,7 +2041,7 @@ class DashboardServer:
                 path = parsed.path
 
                 if path == "/api/heartbeat":
-                    self._send_json({"ok": True})
+                    self._send_json({"ok": True, "shutdown": srv.shutdown_event.is_set()})
                     return
 
                 if path == "/api/closing":
@@ -2184,14 +2159,82 @@ def _seed_clean_browser_profile(profile_dir: str):
         pass
 
 
-def run_dashboard_process(base_dir: str, db_path: str, config_path: str):
-    """Ponto de entrada do processo isolado do Dashboard. Libera 100% da RAM ao fechar."""
+def _is_pid_alive(pid: int) -> bool:
+    """Verifica de forma segura no Windows se o processo pai ainda está em execução."""
+    if not pid or pid <= 0:
+        return True
+    if sys.platform == "win32":
+        import ctypes
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        k32 = ctypes.windll.kernel32
+        k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        k32.GetExitCodeProcess.restype = ctypes.c_int
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        k32.CloseHandle.restype = ctypes.c_int
+        h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, int(pid))
+        if not h:
+            return False
+        try:
+            code = ctypes.c_uint32(0)
+            ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+            return bool(ok and code.value == STILL_ACTIVE)
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except OSError:
+        return False
+
+
+def _kill_process_tree(proc):
+    """Encerra a janela do navegador e toda sua árvore de processos filhos no Windows."""
+    if proc is None:
+        return
+    try:
+        if sys.platform == "win32":
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creationflags,
+                timeout=3,
+            )
+        if proc.poll() is None:
+            proc.terminate()
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def run_dashboard_process(base_dir: str, db_path: str, config_path: str, parent_pid: int = 0, watch_stdin: bool = False):
+    """Ponto de entrada do processo isolado do Dashboard. Fecha junto com o app principal e libera 100% da RAM."""
     srv = DashboardServer(base_dir=base_dir, db_path=db_path, config_path=config_path)
     port = srv.start()
     url = f"http://127.0.0.1:{port}/"
     browser = _find_chromium_app_browser()
     tmp_profile = None
     proc = None
+    parent_closed = threading.Event()
+
+    if watch_stdin:
+        def _watch_parent_pipe():
+            try:
+                while True:
+                    chunk = sys.stdin.buffer.read(1) if hasattr(sys.stdin, "buffer") else sys.stdin.read(1)
+                    if not chunk:
+                        break
+            except Exception:
+                pass
+            srv.shutdown_event.set()
+            parent_closed.set()
+        threading.Thread(target=_watch_parent_pipe, daemon=True).start()
 
     try:
         if browser:
@@ -2214,31 +2257,35 @@ def run_dashboard_process(base_dir: str, db_path: str, config_path: str):
             ]
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             proc = subprocess.Popen(cmd, creationflags=creationflags)
-            # Aguarda o encerramento da janela ou sinal explícito de fechamento
+            # Aguarda encerramento da janela OU fechamento do Wakfu Damage Meter
             while True:
+                if parent_closed.is_set() or (parent_pid and not _is_pid_alive(parent_pid)):
+                    srv.shutdown_event.set()
+                    break
                 if proc.poll() is not None:
                     break
-                if srv.closing_event.is_set() and (time.monotonic() - srv.last_heartbeat) > 1.5:
+                if srv.closing_event.is_set() and (time.monotonic() - srv.last_heartbeat) > 1.2:
                     break
-                time.sleep(0.35)
+                time.sleep(0.2)
         else:
             webbrowser.open(url)
             srv.last_heartbeat = time.monotonic() + 20.0
             while True:
+                if parent_closed.is_set() or (parent_pid and not _is_pid_alive(parent_pid)):
+                    srv.shutdown_event.set()
+                    time.sleep(0.5)
+                    break
                 if srv.closing_event.is_set() and (time.monotonic() - srv.last_heartbeat) > 2.0:
                     break
                 if (time.monotonic() - srv.last_heartbeat) > 25.0:
                     break
-                time.sleep(0.5)
+                time.sleep(0.3)
     finally:
+        srv.shutdown_event.set()
+        _kill_process_tree(proc)
         srv.stop()
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.terminate()
-            except Exception:
-                pass
         if tmp_profile and os.path.isdir(tmp_profile):
-            for _ in range(6):
+            for _ in range(8):
                 try:
                     shutil.rmtree(tmp_profile, ignore_errors=False)
                     break
@@ -2247,15 +2294,23 @@ def run_dashboard_process(base_dir: str, db_path: str, config_path: str):
 
 
 def launch_dashboard_subprocess(base_dir: str, db_path: str, config_path: str) -> subprocess.Popen | None:
-    """Inicia o Dashboard em processo isolado a partir do app principal (source ou PyInstaller .exe)."""
+    """Inicia o Dashboard em processo isolado acoplado ao ciclo de vida do app principal."""
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    ppid = str(os.getpid())
+    common = [
+        "--base-dir", base_dir,
+        "--db-path", db_path,
+        "--config-path", config_path,
+        "--parent-pid", ppid,
+        "--watch-stdin",
+    ]
     if getattr(sys, "frozen", False):
-        cmd = [sys.executable, "--dashboard", "--base-dir", base_dir, "--db-path", db_path, "--config-path", config_path]
+        cmd = [sys.executable, "--dashboard", *common]
     else:
         script_path = os.path.abspath(__file__)
-        cmd = [sys.executable, script_path, "--base-dir", base_dir, "--db-path", db_path, "--config-path", config_path]
+        cmd = [sys.executable, script_path, *common]
     try:
-        return subprocess.Popen(cmd, creationflags=creationflags)
+        return subprocess.Popen(cmd, stdin=subprocess.PIPE, creationflags=creationflags)
     except Exception:
         return None
 
@@ -2265,6 +2320,8 @@ def main(argv=None):
     base_dir = os.path.dirname(os.path.abspath(__file__))
     db_path = os.path.join(base_dir, hc.HISTORY_DB_FILENAME)
     config_path = os.path.join(base_dir, "wakfu_damage_meter_config.json")
+    parent_pid = 0
+    watch_stdin = False
     i = 0
     while i < len(args):
         a = args[i]
@@ -2277,9 +2334,24 @@ def main(argv=None):
         elif a == "--config-path" and i + 1 < len(args):
             config_path = args[i + 1]
             i += 2
+        elif a == "--parent-pid" and i + 1 < len(args):
+            try:
+                parent_pid = int(args[i + 1])
+            except ValueError:
+                parent_pid = 0
+            i += 2
+        elif a == "--watch-stdin":
+            watch_stdin = True
+            i += 1
         else:
             i += 1
-    run_dashboard_process(base_dir=base_dir, db_path=db_path, config_path=config_path)
+    run_dashboard_process(
+        base_dir=base_dir,
+        db_path=db_path,
+        config_path=config_path,
+        parent_pid=parent_pid,
+        watch_stdin=watch_stdin,
+    )
 
 
 if __name__ == "__main__":

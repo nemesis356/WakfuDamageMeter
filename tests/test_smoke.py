@@ -714,6 +714,7 @@ def test_dashboard_combates(wdm):
             base = f"http://127.0.0.1:{port}"
             html = opener.open(f"{base}/", timeout=5).read().decode("utf-8")
             assert "wdm-solid" in html and "Ignorar Rolha de Poço" in html and "swSelectMode" in html
+            assert "Exportar JSON" not in html and "Importar JSON" not in html
 
             listed = json.loads(opener.open(f"{base}/api/fights", timeout=5).read().decode("utf-8"))
             assert listed["total_count"] == 2 and len(listed["fights"]) == 2

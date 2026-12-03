@@ -4783,8 +4783,18 @@ del "%~f0"
                 except Exception: pass
             dash_proc = getattr(self, "_dashboard_proc", None)
             if dash_proc is not None and dash_proc.poll() is None:
-                try: dash_proc.terminate()
-                except Exception: pass
+                try:
+                    if dash_proc.stdin:
+                        dash_proc.stdin.close()
+                except Exception:
+                    pass
+                try:
+                    dash_proc.wait(timeout=1.2)
+                except Exception:
+                    try:
+                        dash_proc.terminate()
+                    except Exception:
+                        pass
             try: self._save_config()
             except Exception: pass
             try: keyboard.unhook_all()
