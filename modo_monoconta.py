@@ -2375,16 +2375,15 @@ class MonoAccountOverlay:
         if event.y <= self.cards_start_y:
             if self._header_hovered:
                 rec_x = (self.win_width - self.right_pad) - self.record_box_w
-                pill_w = self._s(70, 50)
-                pill_h = self._s(22, 16)
+                pill_w, pill_h, dash_w, gear_w = self._get_hover_controls_geometry()
                 pill_x0 = max(2, rec_x - pill_w - self._s(6, 4))
                 pill_y0 = self.record_box_y + self._s(2, 1)
                 if pill_y0 - 2 <= event.y <= pill_y0 + pill_h + 2 and pill_x0 <= event.x <= pill_x0 + pill_w:
-                    slot = (event.x - pill_x0) / max(1, pill_w)
-                    if slot < (1.0 / 3.0):
+                    rel_x = event.x - pill_x0
+                    if rel_x < dash_w:
                         if self._on_open_dashboard:
                             self.window.after(10, self._on_open_dashboard)
-                    elif slot < (2.0 / 3.0):
+                    elif rel_x < dash_w + gear_w:
                         if self._on_open_settings:
                             self.window.after(10, self._on_open_settings)
                     else:
@@ -3170,11 +3169,19 @@ class MonoAccountOverlay:
         self._record_box_pil = (out, pad)
         return self._record_box_pil
 
-    def _get_hover_controls_pil(self) -> Image.Image:
-        """Renderiza a cápsula de controles (Dashboard vetorial + engrenagem vetorial + X vetorial) sem depender de glifos de fonte."""
-        pill_w = self._s(70, 50)
+    def _get_hover_controls_geometry(self) -> tuple[int, int, int, int]:
+        """Retorna (pill_w, pill_h, dash_w, gear_w) garantindo alinhamento exato entre render e clique."""
+        dash_w = self._s(68, 50)
+        gear_w = self._s(24, 17)
+        close_w = self._s(24, 17)
+        pill_w = dash_w + gear_w + close_w
         pill_h = self._s(22, 16)
-        key = (pill_w, pill_h, self.ui_scale)
+        return pill_w, pill_h, dash_w, gear_w
+
+    def _get_hover_controls_pil(self) -> Image.Image:
+        """Renderiza a cápsula de controles ('Dashboard' em amarelo brilhante + engrenagem vetorial + X vetorial)."""
+        pill_w, pill_h, dash_w, gear_w = self._get_hover_controls_geometry()
+        key = (pill_w, pill_h, dash_w, gear_w, self.ui_scale)
         cached = getattr(self, "_hover_controls_pil", None)
         if cached is not None and cached[0] == key:
             return cached[1]
@@ -3185,44 +3192,27 @@ class MonoAccountOverlay:
         img_hi = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
         d = ImageDraw.Draw(img_hi)
 
-        # Fundo arredondado com borda dourada discreta e 2 divisórias (3 slots)
+        # Fundo arredondado com borda dourada discreta e 2 divisórias
         d.rounded_rectangle(
             (0, 0, sw - 1, sh - 1),
             radius=rad,
-            fill=(14, 17, 24, 226),
+            fill=(14, 17, 24, 228),
             outline=(114, 100, 56, 215),
             width=ss
         )
-        div1_x = sw // 3
-        div2_x = (sw * 2) // 3
+        div1_x = dash_w * ss
+        div2_x = (dash_w + gear_w) * ss
         div_w = max(2, ss // 2)
         d.line((div1_x, 4 * ss, div1_x, sh - 4 * ss), fill=(86, 96, 114, 120), width=div_w)
         d.line((div2_x, 4 * ss, div2_x, sh - 4 * ss), fill=(86, 96, 114, 120), width=div_w)
 
         cy = sh / 2.0
-        slot_w = sw / 3.0
-
-        # ---- Ícone 1 (Esquerda): Barras ascendentes vetoriais (Dashboard em amarelo brilhante) ----
-        dx = slot_w * 0.5 + (0.4 * ss)
-        dash_col = (255, 224, 102, 255)
-        bar_w = max(3, int(round(ss * 1.45)))
-        bar_gap = max(2, int(round(ss * 0.9)))
-        base_y = cy + (sh * 0.25)
-        h_bars = (sh * 0.22, sh * 0.46, sh * 0.34)
-        total_bw = 3 * bar_w + 2 * bar_gap
-        bx0 = dx - total_bw / 2.0
-        for idx_b, hb in enumerate(h_bars):
-            x_left = bx0 + idx_b * (bar_w + bar_gap)
-            d.rounded_rectangle(
-                (x_left, base_y - hb, x_left + bar_w, base_y),
-                radius=max(1, bar_w // 3),
-                fill=dash_col,
-            )
+        icon_slot_w = gear_w * ss
 
         # ---- Ícone 2 (Centro): Engrenagem vetorial (Configurações) ----
-        gx = slot_w * 1.5
+        gx = div1_x + (icon_slot_w * 0.5)
         gear_col = (226, 230, 238, 255)
-        outer_r = min(slot_w, sh) * 0.34
+        outer_r = min(icon_slot_w, sh) * 0.34
         body_r = outer_r * 0.72
         hole_r = outer_r * 0.33
         tooth_w = max(4, int(round(outer_r * 0.38)))
@@ -3241,9 +3231,10 @@ class MonoAccountOverlay:
         d.ellipse((gx - hole_r, cy - hole_r, gx + hole_r, cy + hole_r), fill=(14, 17, 24, 255))
 
         # ---- Ícone 3 (Direita): Cruz "X" vetorial (Fechar) ----
-        xx = slot_w * 2.5 - (0.4 * ss)
+        close_slot_w = sw - div2_x
+        xx = div2_x + (close_slot_w * 0.5) - (0.3 * ss)
         x_col = (242, 130, 130, 255)
-        xr = min(slot_w, sh) * 0.25
+        xr = min(close_slot_w, sh) * 0.25
         lw = max(4, int(round(ss * 1.45)))
         cap_xr = lw * 0.48
         pts = [
@@ -3258,6 +3249,16 @@ class MonoAccountOverlay:
             d.ellipse((px - cap_xr, py - cap_xr, px + cap_xr, py + cap_xr), fill=x_col)
 
         out = img_hi.resize((pill_w, pill_h), Image.Resampling.LANCZOS)
+
+        # ---- Texto 1 (Esquerda): "Dashboard" em amarelo brilhante nítido ----
+        f_dash = _FontCache.get("ui_bold", self._s(10.5, 8))
+        ImageDraw.Draw(out).text(
+            (dash_w / 2.0, pill_h / 2.0),
+            "Dashboard",
+            font=f_dash,
+            fill=(255, 224, 102, 255),
+            anchor="mm",
+        )
         self._hover_controls_pil = (key, out)
         return out
 
