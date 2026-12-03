@@ -643,7 +643,7 @@ def test_historico_combates(wdm):
     fs_g.process_line("INFO 14:10:05,230 - [Registro de Lutas] MobG: -7.000 PV (Água) (Gãodra)", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:05,900 - [Registro de Lutas] 60 segundos adiados para o turno seguinte.", suppress_callbacks=True)
     fs_g.process_line("INFO 14:10:06,000 - [Registro de Lutas] MobG: -12.000 PV (Água)", suppress_callbacks=True)
-    fs_g.process_line("INFO 14:10:06,050 - [Registro de Lutas] MobG: -4.500 PV (Luz) (Lúmen)", suppress_callbacks=True)
+    fs_g.process_line("INFO 14:10:06,050 - [Registro de Lutas] MobG: -4.500 PV (Luz) (Água) (Lúmen)", suppress_callbacks=True)
     sg = fs_g.snapshot()
     assert sg["origin_damage"]["HeroCra"] == {"direto": 2000, "invocacoes": 0, "indireto": 0}, f"Cra Baliza deve ser direto: {sg['origin_damage']['HeroCra']}"
     assert sg["origin_damage"]["HeroXel"] == {"direto": 1500, "invocacoes": 0, "indireto": 3500}, f"Xelor Distorção/Engrenagem incorreto: {sg['origin_damage']['HeroXel']}"
@@ -651,12 +651,16 @@ def test_historico_combates(wdm):
     assert sg["origin_damage"]["HeroRoub2"] == {"direto": 3000, "invocacoes": 0, "indireto": 800}, f"Ladino Retorno da Adaga incorreto: {sg['origin_damage']['HeroRoub2']}"
     assert sg["origin_damage"]["HeroBel"] == {"direto": 25000, "invocacoes": 0, "indireto": 25000}, f"Beléfone 1.94 incorreto: {sg['origin_damage']['HeroBel']}"
     assert sg["skill_damage"]["HeroBel"][1].get("Lúmen") == 4500, f"Lúmen não atribuído ao Beléfone: {sg['skill_damage']['HeroBel']}"
+    # Regressão BUG-009: Lúmen logado como (Luz) (Água) (Lúmen) deve contar em Luz (e Distorção Xelor continua em Fogo)
+    assert sg["element_damage"]["HeroBel"].get("Luz") == 4500, f"BUG-009: Lúmen deve contar em Luz: {sg['element_damage']['HeroBel']}"
+    assert sg["element_damage"]["HeroXel"].get("Fogo") == 5000, f"Xelor (Luz) (Fogo) deve permanecer em Fogo: {sg['element_damage']['HeroXel']}"
 
-    # Regressão BUG-005 (Glifo Hidrólise não roubado por outro aliado) + BUG-006 (ícone Intoxicado) + BUG-007 (main_enemy prioriza chefe inicial sobre Rocha)
+    # Regressão BUG-005 (Glifo Hidrólise não roubado por outro aliado) + BUG-006 (ícone Intoxicado) + BUG-007 (main_enemy prioriza chefe inicial sobre Rocha) + BUG-011 (Glifo Nogdra)
     with open(os.path.join(REPO_DIR, "skill_icons.json"), "r", encoding="utf-8") as f:
         sicons = json.load(f)
     assert sicons.get("Intoxicado") == "st_poison_air.png", "BUG-006: ícone de Intoxicado ausente!"
     assert sicons.get("Glifo Hidrólise") == "sp_8649.png", "Ícone de Glifo Hidrólise ausente!"
+    assert sicons.get("Glifo Nogdra") == "sp_8649.png", "BUG-011: ícone de Glifo Nogdra ausente!"
 
     fs_reg = wdm.FightState()
     fs_reg.process_line("INFO 15:00:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
@@ -728,13 +732,18 @@ def test_dashboard_combates(wdm):
             assert "Exportar JSON" not in html and "Importar JSON" not in html
             assert "btnBarOrigin" in html and "btnBarElements" in html and "smoothCurvePath" in html
 
-            # Classificação offline PT-BR de Chefe de Calabouço / Chefe Supremo (sem falsos positivos)
+            # Classificação offline PT-BR de Chefe de Calabouço / Chefe Supremo (BUG-010: sem falsos positivos em compostos)
             assert hc.classify_boss_kind("Sor'Hon, Senhor da Chama") == "dungeon"
             assert hc.classify_boss_kind("Smagador Real") == "dungeon"
+            assert hc.classify_boss_kind("Sombra") == "dungeon"
             assert hc.classify_boss_kind("Nogord, o Lagartalado") == "ultimate"
             assert hc.classify_boss_kind("Ogrest") == "ultimate"
+            assert hc.classify_boss_kind("Nox") == "ultimate"
+            assert hc.classify_boss_kind("Kali") == "ultimate"
             assert hc.classify_boss_kind("Rolha de Poço") is None
             assert hc.classify_boss_kind("Smagador") is None
+            assert hc.classify_boss_kind("Sombra do Mal") is None
+            assert hc.classify_boss_kind("Espírito de Baleia") is None
 
             listed = json.loads(opener.open(f"{base}/api/fights", timeout=5).read().decode("utf-8"))
             assert listed["total_count"] == 2 and len(listed["fights"]) == 2

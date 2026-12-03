@@ -26,6 +26,12 @@ TRAINING_DUMMY_TITLES = frozenset({"rolha de poço", "rolha de poco", "grande sa
 
 # Catálogo offline PT-BR de Chefes Supremos e Chefes de Calabouço do Wakfu
 # (nomes normalizados sem acento e em minúsculas; usa casamento por frase/palavra inteira para evitar falsos positivos).
+# Nomes curtos/genéricos exigem igualdade exata (BUG-010: evita falsos positivos em nomes compostos)
+ULTIMATE_BOSS_EXACT = frozenset({
+    "kali",
+    "nox",
+})
+
 ULTIMATE_BOSS_PATTERNS = (
     "excarnus",
     "milkar",
@@ -39,16 +45,18 @@ ULTIMATE_BOSS_PATTERNS = (
     "nogord",
     "ogrest",
     "neo-ogrest",
-    "kali",
     "rushu",
     "neo-rushu",
     "toross",
     "neo-toross",
-    "nox",
     "noximilien",
     "neo-nox",
     "cire momore",
 )
+
+DUNGEON_BOSS_EXACT = frozenset({
+    "sombra",
+})
 
 DUNGEON_BOSS_PATTERNS = (
     # Chefes clássicos / Astrub / Nações / Ilhas intermediárias
@@ -79,12 +87,10 @@ DUNGEON_BOSS_PATTERNS = (
     "sylarg",
     "nileza",
     "klime",
-    "sombra",
     "mestre corvo",
     "sr. miaw",
     "espetor",
     "tormentor",
-    "baleia",
     "capitao chafer",
     "rei chafer",
     "chafer lancero",
@@ -149,11 +155,15 @@ def classify_boss_kind(
         return None
 
     for cand in norm_candidates:
+        if cand in ULTIMATE_BOSS_EXACT:
+            return "ultimate"
         for pat in ULTIMATE_BOSS_PATTERNS:
             if _matches_boss_pattern(cand, pat):
                 return "ultimate"
 
     for cand in norm_candidates:
+        if cand in DUNGEON_BOSS_EXACT:
+            return "dungeon"
         for pat in DUNGEON_BOSS_PATTERNS:
             if _matches_boss_pattern(cand, pat):
                 return "dungeon"

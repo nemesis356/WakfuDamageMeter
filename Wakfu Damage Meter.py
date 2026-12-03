@@ -215,9 +215,10 @@ DAMAGE_ELEMENT_MAP = {
     "neutro - roubo de vida": "Neutro",
 }
 PRIMARY_ELEMENTS = frozenset({"Fogo", "Água", "Terra", "Ar", "Stasis"})
+LIGHT_ELEMENT_SKILLS = frozenset({"Lúmen", "Lumen"})
 
 
-def _extract_damage_element(tag_list) -> str:
+def _extract_damage_element(tag_list, skill_name: str = None) -> str:
     """Extrai o elemento principal de dano de uma linha -PV (garante 1 elemento por golpe)."""
     if not tag_list:
         return "Neutro"
@@ -228,6 +229,12 @@ def _extract_damage_element(tag_list) -> str:
             found.append(norm)
     if not found:
         return "Neutro"
+    # BUG-009: Feitiços explicitamente de Luz (ex.: Lúmen da Beléfone 1.94) são logados como (Luz) (<elemento base>)
+    if "Luz" in found and (
+        skill_name in LIGHT_ELEMENT_SKILLS
+        or any(str(t).strip() in LIGHT_ELEMENT_SKILLS for t in tag_list)
+    ):
+        return "Luz"
     # Quando o log traz (Luz) (Fogo) (ex.: Huppermago/Hemofilia), prioriza o elemento base
     for elem in found:
         if elem in PRIMARY_ELEMENTS:
@@ -1307,7 +1314,7 @@ class FightState:
                                 self.target_damage[caster][turn_to_log][target] += amount
 
                                 # Elemento do dano (somente em dano: Fogo/Água/Terra/Ar/Luz/Stasis/Neutro)
-                                elem = _extract_damage_element(tag_list)
+                                elem = _extract_damage_element(tag_list, skill_name=skill_name)
                                 self.element_damage[caster][elem] += amount
 
                                 # Origem do dano (Guia Empírico 1.93): Direto / Invocações (summons e clones) / Indireto
