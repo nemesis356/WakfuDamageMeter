@@ -2161,6 +2161,29 @@ def _find_chromium_app_browser() -> str | None:
     return None
 
 
+def _seed_clean_browser_profile(profile_dir: str):
+    """Pré-configura o perfil temporário para bloquear qualquer tela de boas-vindas, login ou sincronização."""
+    try:
+        default_dir = os.path.join(profile_dir, "Default")
+        os.makedirs(default_dir, exist_ok=True)
+        with open(os.path.join(profile_dir, "First Run"), "w", encoding="utf-8") as f:
+            f.write("")
+        prefs = {
+            "browser": {"has_seen_welcome_page": True, "check_default_browser": False},
+            "signin": {"allowed": False, "allowed_on_next_startup": False},
+            "sync": {"requested": False, "suppress_start": True},
+            "edge": {
+                "fre": {"has_completed_fre": True},
+                "implicit_signin_enabled": False,
+                "sidebar_enabled": False,
+            },
+        }
+        with open(os.path.join(default_dir, "Preferences"), "w", encoding="utf-8") as f:
+            json.dump(prefs, f)
+    except Exception:
+        pass
+
+
 def run_dashboard_process(base_dir: str, db_path: str, config_path: str):
     """Ponto de entrada do processo isolado do Dashboard. Libera 100% da RAM ao fechar."""
     srv = DashboardServer(base_dir=base_dir, db_path=db_path, config_path=config_path)
@@ -2173,14 +2196,20 @@ def run_dashboard_process(base_dir: str, db_path: str, config_path: str):
     try:
         if browser:
             tmp_profile = tempfile.mkdtemp(prefix="wdm_dash_")
+            _seed_clean_browser_profile(tmp_profile)
+            is_edge = os.path.basename(browser).lower().startswith("msedge")
+            private_flag = "--inprivate" if is_edge else "--incognito"
             cmd = [
                 browser,
                 f"--app={url}",
                 "--window-size=1480,880",
                 f"--user-data-dir={tmp_profile}",
+                private_flag,
                 "--no-first-run",
                 "--no-default-browser-check",
+                "--disable-sync",
                 "--disable-extensions",
+                "--disable-features=msImplicitSignIn,msAutoSignIn,msEdgeFRE,msEdgeAccountConsistency,msEdgeFirstRunExperience",
                 "--proxy-bypass-list=127.0.0.1;localhost",
             ]
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
