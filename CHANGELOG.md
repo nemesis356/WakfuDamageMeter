@@ -1,6 +1,18 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.3.1`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v1.7.4.0`).
+
+## [1.7.4.0] - 2026-12-03
+
+### Adicionado
+* **Escala independente de 75% a 150% (passo de 5%) para todas as janelas de overlay:**
+  * **Modo Foco — direita (`mono_scale_percent`):** Redimensiona em tempo real o painel de recorde, total, barra de progresso, cards de turno e ícones das magias sem perda de nitidez, mantendo o alinhamento na borda direita.
+  * **Barra Lateral de Equipe — esquerda (`mono_party_rail_scale_percent`):** Redimensiona de forma totalmente independente os cards dos aliados e o texto de dano da aba vertical esquerda.
+  * **Modo Padrão (`classic_scale_percent`):** Redimensiona proporcionalmente a barra de equipe, retratos, abas, fontes, clique/hit-test, cantos arredondados Win32 e painel Detalhes.
+* **Controles adaptativos nas Configurações (`janela_configuracoes.py`):** Sliders dourados customizados com passo exato de `5%` e marcação discreta em `100%` — no **Modo Foco** exibe os 2 sliders independentes (*Modo Foco · direita* e *Barra Lateral · esquerda*), e no **Modo Padrão** exibe *Opacidade* + *Tamanho do Modo Padrão*.
+* **Auditoria AST permanente em `tests/test_smoke.py`:** Verifica automaticamente os 3 módulos Python contra nomes/constantes indefinidos em cada CI e Release, além de testes das 3 escalas independentes.
+
+---
 
 ## [1.7.3.1] - 2026-12-03
 

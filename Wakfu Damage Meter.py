@@ -49,7 +49,7 @@ from janela_configuracoes import open_settings_window
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "1.7.3.1"
+APP_VERSION = "1.7.4.0"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
 
@@ -2166,6 +2166,9 @@ class OverlayApp:
         self.mono_party_rail_enabled = False
         self.mono_party_rail_x = None
         self.mono_party_rail_y = None
+        self.classic_scale_percent = 100
+        self.mono_scale_percent = 100
+        self.mono_party_rail_scale_percent = 100
         self.mono_x = None
         self.mono_y = None
         self.mono_records = {}
@@ -2213,6 +2216,9 @@ class OverlayApp:
         self.mode_var = tk.StringVar(value="Dano")
         self.classic_opacity_percent = 10
         self.opacity_var = tk.IntVar(value=10)
+        self.classic_scale_var = tk.IntVar(value=100)
+        self.mono_scale_var = tk.IntVar(value=100)
+        self.mono_party_rail_scale_var = tk.IntVar(value=100)
         self.hotkey_var = tk.StringVar(value="ctrl+f12")
 
         self._avatar_cache = {}
@@ -2223,13 +2229,10 @@ class OverlayApp:
         self._load_config()
         self._apply_opacity()
 
-        self.img_header_bg = self._create_rounded_bg(APP_WIDTH, 34, 10, fill=COLOR_HEADER, outline=COLOR_HEADER, width=1)
-        self.img_pill_active = self._create_rounded_bg(74, 26, 13, fill=TAB_ACTIVE_BG, outline=TAB_ACTIVE_OUTLINE, width=1)
-        self.img_card_normal = self._create_rounded_bg(60, 76, 6, fill=CARD_NORMAL_BG, outline=CARD_NORMAL_OUTLINE, width=1)
-        self.img_card_mvp = self._create_rounded_bg(60, 76, 6, fill=CARD_NORMAL_BG, outline=CARD_MVP_OUTLINE, width=2)
-        self.img_details_bg = self._create_rounded_bg(APP_WIDTH, DETAILS_HEIGHT, 10, fill=COLOR_HEADER, outline=CARD_NORMAL_OUTLINE, width=1)
+        self._rebuild_classic_scale_assets()
 
         self._build_unified_ui()
+        self._sync_windows(self.app_x, self.app_y)
         self._start_drag_bindings()
 
         if HAS_MONOCONTA and MonoAccountOverlay is not None:
@@ -2258,7 +2261,9 @@ class OverlayApp:
                 initial_hero_chars=self.mono_hero_chars,
                 initial_party_rail_enabled=self.mono_party_rail_enabled,
                 initial_party_rail_x=self.mono_party_rail_x,
-                initial_party_rail_y=self.mono_party_rail_y
+                initial_party_rail_y=self.mono_party_rail_y,
+                initial_scale_percent=self.mono_scale_percent,
+                initial_party_rail_scale_percent=self.mono_party_rail_scale_percent
             )
             self.mono_overlay.set_target_char(self.mono_target_char)
 
@@ -2404,6 +2409,77 @@ class OverlayApp:
     def _on_mono_party_rail_position_changed(self, x: int, y: int):
         self.mono_party_rail_x = int(x)
         self.mono_party_rail_y = int(y)
+        self._save_config()
+
+    @staticmethod
+    def _clamp_scale_percent(val) -> int:
+        try:
+            iv = int(round(float(val) / 5.0) * 5)
+        except (ValueError, TypeError):
+            return 100
+        return max(75, min(150, iv))
+
+    def _cs(self, px: float, minimum: int = 1) -> int:
+        return max(minimum, int(round(px * (self.classic_scale_percent / 100.0))))
+
+    def _cfont(self, base_pt: int, bold: bool = False):
+        sz = max(6, int(round(base_pt * (self.classic_scale_percent / 100.0))))
+        return ("Segoe UI", sz, "bold") if bold else ("Segoe UI", sz)
+
+    def _rebuild_classic_scale_assets(self):
+        w = self._cs(APP_WIDTH, 320)
+        h_det = self._cs(DETAILS_HEIGHT, 140)
+        self.img_header_bg = self._create_rounded_bg(w, self._cs(34, 24), self._cs(10, 6), fill=COLOR_HEADER, outline=COLOR_HEADER, width=1)
+        self.img_pill_active = self._create_rounded_bg(self._cs(74, 52), self._cs(26, 18), self._cs(13, 9), fill=TAB_ACTIVE_BG, outline=TAB_ACTIVE_OUTLINE, width=1)
+        self.img_card_normal = self._create_rounded_bg(self._cs(60, 42), self._cs(76, 54), self._cs(6, 4), fill=CARD_NORMAL_BG, outline=CARD_NORMAL_OUTLINE, width=1)
+        self.img_card_mvp = self._create_rounded_bg(self._cs(60, 42), self._cs(76, 54), self._cs(6, 4), fill=CARD_NORMAL_BG, outline=CARD_MVP_OUTLINE, width=max(1, self._cs(2, 1)))
+        self.img_details_bg = self._create_rounded_bg(w, h_det, self._cs(10, 6), fill=COLOR_HEADER, outline=CARD_NORMAL_OUTLINE, width=1)
+
+    def _redraw_classic_static_header(self):
+        if not hasattr(self, "canvas") or self.canvas is None:
+            return
+        self.canvas.config(width=self._cs(APP_WIDTH, 320), height=self._cs(APP_HEIGHT, 88))
+        self.details_canvas.config(width=self._cs(APP_WIDTH, 320), height=self._cs(DETAILS_HEIGHT, 140))
+        self.canvas.delete("static_hdr")
+        self.canvas.create_image(0, 0, image=self.img_header_bg, anchor="nw", tags="static_hdr")
+        self.canvas.create_text(self._cs(434), self._cs(17), text="⚙", fill=TEXT_GRAY, font=self._cfont(11), anchor="center", tags="static_hdr")
+        self.canvas.create_text(self._cs(458), self._cs(17), text="✕", fill=TEXT_GRAY, font=self._cfont(10), anchor="center", tags="static_hdr")
+        self.canvas.tag_lower("static_hdr")
+
+    def _on_classic_scale_changed(self, value):
+        pct = self._clamp_scale_percent(value)
+        self.classic_scale_var.set(pct)
+        if pct == self.classic_scale_percent:
+            return
+        self.classic_scale_percent = pct
+        self._rebuild_classic_scale_assets()
+        self._redraw_classic_static_header()
+        self._sync_windows(self.app_x, self.app_y)
+        self._apply_window_region()
+        self._last_state_hash = None
+        self._last_fast_ui_key = None
+        if self.display_mode != "monoconta":
+            self._update_bar(self.state.snapshot())
+        self._save_config()
+
+    def _on_mono_scale_changed(self, value):
+        pct = self._clamp_scale_percent(value)
+        self.mono_scale_var.set(pct)
+        if pct == self.mono_scale_percent:
+            return
+        self.mono_scale_percent = pct
+        if self.mono_overlay is not None:
+            self.mono_overlay.set_scale_percent(pct)
+        self._save_config()
+
+    def _on_mono_party_rail_scale_changed(self, value):
+        pct = self._clamp_scale_percent(value)
+        self.mono_party_rail_scale_var.set(pct)
+        if pct == self.mono_party_rail_scale_percent:
+            return
+        self.mono_party_rail_scale_percent = pct
+        if self.mono_overlay is not None:
+            self.mono_overlay.set_party_rail_scale_percent(pct)
         self._save_config()
 
     def _on_mono_hero_chars_changed(self, hero_chars):
@@ -3503,15 +3579,19 @@ del "%~f0"
                 user32.SetWindowRgn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
                 user32.SetWindowRgn.restype = ctypes.c_int
 
+                cw = self._cs(APP_WIDTH, 320)
+                ch = self._cs(APP_HEIGHT, 88)
+                cdh = self._cs(DETAILS_HEIGHT, 140)
+                cr = self._cs(15, 10)
                 for win, h in (
-                    (self.root, APP_HEIGHT),
-                    (self.bg_window, APP_HEIGHT),
-                    (self.details_root, DETAILS_HEIGHT),
-                    (self.details_bg, DETAILS_HEIGHT),
+                    (self.root, ch),
+                    (self.bg_window, ch),
+                    (self.details_root, cdh),
+                    (self.details_bg, cdh),
                 ):
                     hwnd = self._get_top_hwnd(win)
                     if hwnd:
-                        rgn = gdi32.CreateRoundRectRgn(0, 0, APP_WIDTH, h, 15, 15)
+                        rgn = gdi32.CreateRoundRectRgn(0, 0, cw, h, cr, cr)
                         if rgn and not user32.SetWindowRgn(hwnd, rgn, True):
                             gdi32.DeleteObject(rgn)
             except Exception:
@@ -3561,6 +3641,12 @@ del "%~f0"
             if "last_level" in data: self.last_entered_level = str(data["last_level"])
             self.classic_opacity_percent = max(10, min(100, int(data.get("opacity_percent", 10))))
             self.opacity_var.set(100 if self.display_mode == "monoconta" else self.classic_opacity_percent)
+            self.classic_scale_percent = self._clamp_scale_percent(data.get("classic_scale_percent", 100))
+            self.mono_scale_percent = self._clamp_scale_percent(data.get("mono_scale_percent", 100))
+            self.mono_party_rail_scale_percent = self._clamp_scale_percent(data.get("mono_party_rail_scale_percent", 100))
+            self.classic_scale_var.set(self.classic_scale_percent)
+            self.mono_scale_var.set(self.mono_scale_percent)
+            self.mono_party_rail_scale_var.set(self.mono_party_rail_scale_percent)
 
             if data.get("schema_version") == CONFIG_SCHEMA_VERSION:
                 known_classes = data.get("known_classes", {})
@@ -3601,6 +3687,9 @@ del "%~f0"
                 "excel_manual_mode": bool(self.excel_manual_mode),
                 "excel_manual_chars": sorted(self.excel_manual_chars),
                 "opacity_percent": int(self.classic_opacity_percent),
+                "classic_scale_percent": int(self.classic_scale_percent),
+                "mono_scale_percent": int(self.mono_scale_percent),
+                "mono_party_rail_scale_percent": int(self.mono_party_rail_scale_percent),
                 "log_path": self.log_path_var.get(),
                 "hotkey": self.hotkey_var.get(),
                 "last_level": self.last_entered_level,
@@ -3624,32 +3713,33 @@ del "%~f0"
         return os.path.join(BASE_DIR, CONFIG_FILENAME)
 
     def _build_unified_ui(self):
-        self.canvas = tk.Canvas(self.root, width=APP_WIDTH, height=APP_HEIGHT, bg=CHROMA_KEY, highlightthickness=0)
+        cw = self._cs(APP_WIDTH, 320)
+        ch = self._cs(APP_HEIGHT, 88)
+        cdh = self._cs(DETAILS_HEIGHT, 140)
+        self.canvas = tk.Canvas(self.root, width=cw, height=ch, bg=CHROMA_KEY, highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
 
-        self.canvas.create_image(0, 0, image=self.img_header_bg, anchor="nw")
-        self.canvas.create_text(434, 17, text="⚙", fill=TEXT_GRAY, font=("Segoe UI", 11), anchor="center")
-        self.canvas.create_text(458, 17, text="✕", fill=TEXT_GRAY, font=("Segoe UI", 10), anchor="center")
         self.canvas.bind("<Button-1>", self._on_canvas_click)
-
         self.canvas.bind("<MouseWheel>", self._on_mousewheel)
         self.canvas.bind("<Button-4>", self._on_mousewheel)
         self.canvas.bind("<Button-5>", self._on_mousewheel)
 
-        self.details_canvas = tk.Canvas(self.details_root, width=APP_WIDTH, height=DETAILS_HEIGHT, bg=CHROMA_KEY, highlightthickness=0)
+        self.details_canvas = tk.Canvas(self.details_root, width=cw, height=cdh, bg=CHROMA_KEY, highlightthickness=0)
         self.details_canvas.pack(fill="both", expand=True)
 
         self.details_canvas.bind("<MouseWheel>", self._on_mousewheel)
         self.details_canvas.bind("<Button-4>", self._on_mousewheel)
         self.details_canvas.bind("<Button-5>", self._on_mousewheel)
+        self._redraw_classic_static_header()
 
     def _on_mousewheel(self, event):
         if not self.show_details or self.max_scroll <= 0:
             return
+        step = self._cs(DETAILS_ROW_HEIGHT, 18)
         if event.num == 5 or event.delta < 0:
-            self.details_scroll_y += DETAILS_ROW_HEIGHT
+            self.details_scroll_y += step
         elif event.num == 4 or event.delta > 0:
-            self.details_scroll_y -= DETAILS_ROW_HEIGHT
+            self.details_scroll_y -= step
 
         self.details_scroll_y = max(0, min(self.details_scroll_y, self.max_scroll))
         self.details_auto_scroll = (self.details_scroll_y >= self.max_scroll)
@@ -3659,17 +3749,20 @@ del "%~f0"
         if x is not None: self.app_x = x
         if y is not None: self.app_y = y
 
-        self.root.geometry(f"{APP_WIDTH}x{APP_HEIGHT}+{self.app_x}+{self.app_y}")
-        self.bg_window.geometry(f"{APP_WIDTH}x{APP_HEIGHT}+{self.app_x}+{self.app_y}")
+        cw = self._cs(APP_WIDTH, 320)
+        ch = self._cs(APP_HEIGHT, 88)
+        cdh = self._cs(DETAILS_HEIGHT, 140)
+        self.root.geometry(f"{cw}x{ch}+{self.app_x}+{self.app_y}")
+        self.bg_window.geometry(f"{cw}x{ch}+{self.app_x}+{self.app_y}")
 
-        det_y = self.app_y + APP_HEIGHT + 5
-        self.details_root.geometry(f"{APP_WIDTH}x{DETAILS_HEIGHT}+{self.app_x}+{det_y}")
-        self.details_bg.geometry(f"{APP_WIDTH}x{DETAILS_HEIGHT}+{self.app_x}+{det_y}")
+        det_y = self.app_y + ch + 5
+        self.details_root.geometry(f"{cw}x{cdh}+{self.app_x}+{det_y}")
+        self.details_bg.geometry(f"{cw}x{cdh}+{self.app_x}+{det_y}")
 
         if hasattr(self, 'level_dialog_window') and self.level_dialog_window and self.level_dialog_window.winfo_exists():
-            dialog_x = self.app_x + (APP_WIDTH // 2) - 125
-            offset_y = (DETAILS_HEIGHT + 15) if self.show_details else 10
-            dialog_y = self.app_y + APP_HEIGHT + offset_y
+            dialog_x = self.app_x + (cw // 2) - 125
+            offset_y = (cdh + 15) if self.show_details else 10
+            dialog_y = self.app_y + ch + offset_y
             self.level_dialog_window.geometry(f"250x120+{dialog_x}+{dialog_y}")
 
     def _toggle_details(self):
@@ -3695,7 +3788,8 @@ del "%~f0"
         self._last_state_hash = None
 
     def _on_canvas_click(self, event):
-        x, y = event.x, event.y
+        sc = max(0.5, self.classic_scale_percent / 100.0)
+        x, y = event.x / sc, event.y / sc
         if y <= 35:
             if 5 <= x <= 89:
                 self.mode_var.set("Dano")
@@ -4056,7 +4150,7 @@ del "%~f0"
             snap["version"], self.mode_var.get(),
             roster_breeds, tuple(sorted(totals.items())),
             self.clickthrough, self.show_details, self.selected_char,
-            self.details_scroll_y, self.view_last_fight
+            self.details_scroll_y, self.view_last_fight, self.classic_scale_percent
         )
         if current_hash == self._last_state_hash: return
         self._last_state_hash = current_hash
@@ -4064,45 +4158,52 @@ del "%~f0"
         self.canvas.delete("dynamic")
         self._active_card_avatars.clear()
 
-        active_mode = self.mode_var.get()
-        active_x = TAB_COORDS.get(active_mode, ("", 50))[1]
+        cw = self._cs(APP_WIDTH, 320)
+        cdh = self._cs(DETAILS_HEIGHT, 140)
+        hdr_cy = self._cs(17)
+        f_tab = self._cfont(9, bold=True)
 
-        self.canvas.create_image(active_x, 17, image=self.img_pill_active, anchor="center", tags="dynamic")
+        active_mode = self.mode_var.get()
+        active_x = self._cs(TAB_COORDS.get(active_mode, ("", 50))[1])
+
+        self.canvas.create_image(active_x, hdr_cy, image=self.img_pill_active, anchor="center", tags="dynamic")
 
         for t_name, (t_disp, t_x) in TAB_COORDS.items():
             color = TEXT_YELLOW if t_name == active_mode else TEXT_GRAY
-            self.canvas.create_text(t_x, 17, text=t_name, fill=color, font=("Segoe UI", 9, "bold"), anchor="center", tags="dynamic")
+            self.canvas.create_text(self._cs(t_x), hdr_cy, text=t_name, fill=color, font=f_tab, anchor="center", tags="dynamic")
 
         hist_color = "#4caf7d" if self.view_last_fight else TEXT_GRAY
-        self.canvas.create_text(290, 17, text="⏳ Passado", fill=hist_color, font=("Segoe UI", 9, "bold"), anchor="center", tags="dynamic")
+        self.canvas.create_text(self._cs(290), hdr_cy, text="⏳ Passado", fill=hist_color, font=f_tab, anchor="center", tags="dynamic")
 
         det_color = TEXT_YELLOW if self.show_details else TEXT_GRAY
-        self.canvas.create_text(376, 17, text="📊 Detalhes", fill=det_color, font=("Segoe UI", 9, "bold"), anchor="center", tags="dynamic")
+        self.canvas.create_text(self._cs(376), hdr_cy, text="📊 Detalhes", fill=det_color, font=f_tab, anchor="center", tags="dynamic")
         if self.clickthrough:
-            self.canvas.create_text(418, 17, text="🔒", fill=TEXT_YELLOW, font=("Segoe UI", 8), anchor="center", tags="dynamic")
+            self.canvas.create_text(self._cs(418), hdr_cy, text="🔒", fill=TEXT_YELLOW, font=self._cfont(8), anchor="center", tags="dynamic")
 
         display_order = self._get_ranked_display_order(active_roster, totals) if active_roster else []
         self._last_display_order = display_order
 
         if display_order:
             max_val = totals.get(display_order[0], 0)
+            av_sz = self._cs(50, 32)
+            av_off = self._cs(5, 3)
 
             for i, name in enumerate(display_order):
                 val = totals.get(name, 0)
                 is_mvp = (val > 0 and val == max_val)
 
-                base_x = 20 + (i * 75)
-                base_y = 42
+                base_x = self._cs(20 + (i * 75))
+                base_y = self._cs(42)
 
                 card_bg = self.img_card_mvp if is_mvp else self.img_card_normal
                 self.canvas.create_image(base_x, base_y, image=card_bg, anchor="nw", tags="dynamic")
 
                 breed_id = char_class_dict.get(name)
-                tk_avatar = self._get_avatar(name, size=50, breed_id=breed_id)
+                tk_avatar = self._get_avatar(name, size=av_sz, breed_id=breed_id)
                 self._active_card_avatars.append(tk_avatar)
-                self.canvas.create_image(base_x + 5, base_y + 5, image=tk_avatar, anchor="nw", tags="dynamic")
+                self.canvas.create_image(base_x + av_off, base_y + av_off, image=tk_avatar, anchor="nw", tags="dynamic")
 
-                self.canvas.create_text(base_x + 30, base_y + 65, text=self._format_num(val), fill=TEXT_YELLOW, font=("Segoe UI", 9, "bold"), anchor="center", tags="dynamic")
+                self.canvas.create_text(base_x + self._cs(30), base_y + self._cs(65), text=self._format_num(val), fill=TEXT_YELLOW, font=f_tab, anchor="center", tags="dynamic")
 
         if self.show_details:
             self.details_canvas.delete("dynamic_det")
@@ -4120,8 +4221,8 @@ del "%~f0"
                 total_turns = len(sorted_turns)
                 avg = total_val // total_turns if total_turns > 0 else 0
 
-                list_start_y = 65
-                row_h = DETAILS_ROW_HEIGHT
+                list_start_y = self._cs(65)
+                row_h = self._cs(DETAILS_ROW_HEIGHT, 18)
                 visible_h = DETAILS_VISIBLE_ROWS * row_h
                 list_end_y = list_start_y + visible_h
 
@@ -4135,11 +4236,11 @@ del "%~f0"
                     snap["version"], self.mode_var.get(),
                     roster_breeds, tuple(sorted(totals.items())),
                     self.clickthrough, self.show_details, self.selected_char,
-                    self.details_scroll_y, self.view_last_fight
+                    self.details_scroll_y, self.view_last_fight, self.classic_scale_percent
                 )
 
                 if total_turns == 0:
-                    self.details_canvas.create_text(APP_WIDTH//2, list_start_y + 30, text="Aguardando ações em combate...", fill=TEXT_GRAY, font=("Segoe UI", 9), anchor="center", tags="dynamic_det")
+                    self.details_canvas.create_text(cw // 2, list_start_y + self._cs(30), text="Aguardando ações em combate...", fill=TEXT_GRAY, font=self._cfont(9), anchor="center", tags="dynamic_det")
                 else:
                     max_turn_val = max(v for k, v in sorted_turns) if sorted_turns else 1
                     if max_turn_val == 0: max_turn_val = 1
@@ -4151,27 +4252,29 @@ del "%~f0"
                             continue
 
                         if i % 2 == 0:
-                            self.details_canvas.create_rectangle(15, y, APP_WIDTH - 15, y + row_h, fill="#222222", outline="", tags="dynamic_det")
+                            self.details_canvas.create_rectangle(self._cs(15), y, cw - self._cs(15), y + row_h, fill="#222222", outline="", tags="dynamic_det")
 
-                        self.details_canvas.create_text(25, y + row_h//2, text=f"T. {turn_idx}", fill=TEXT_GRAY, font=("Segoe UI", 9), anchor="w", tags="dynamic_det")
-                        self.details_canvas.create_text(75, y + row_h//2, text=self._format_num(turn_val), fill="#ffffff", font=("Segoe UI", 9, "bold"), anchor="w", tags="dynamic_det")
+                        self.details_canvas.create_text(self._cs(25), y + row_h // 2, text=f"T. {turn_idx}", fill=TEXT_GRAY, font=self._cfont(9), anchor="w", tags="dynamic_det")
+                        self.details_canvas.create_text(self._cs(75), y + row_h // 2, text=self._format_num(turn_val), fill="#ffffff", font=self._cfont(9, bold=True), anchor="w", tags="dynamic_det")
 
-                        bar_max_w = 200
+                        bar_x = self._cs(160)
+                        bar_max_w = self._cs(200)
+                        bar_pad = self._cs(10, 5)
                         bar_w = int((turn_val / max_turn_val) * bar_max_w)
-                        self.details_canvas.create_rectangle(160, y + 10, 160 + bar_max_w, y + row_h - 10, fill="#151515", outline="", tags="dynamic_det")
+                        self.details_canvas.create_rectangle(bar_x, y + bar_pad, bar_x + bar_max_w, y + row_h - bar_pad, fill="#151515", outline="", tags="dynamic_det")
                         if bar_w > 0:
-                            self.details_canvas.create_rectangle(160, y + 10, 160 + bar_w, y + row_h - 10, fill=TEXT_YELLOW, outline="", tags="dynamic_det")
+                            self.details_canvas.create_rectangle(bar_x, y + bar_pad, bar_x + bar_w, y + row_h - bar_pad, fill=TEXT_YELLOW, outline="", tags="dynamic_det")
 
                         pct = int((turn_val / total_val) * 100) if total_val > 0 else 0
-                        self.details_canvas.create_text(370, y + row_h//2, text=f"{pct}%", fill=TEXT_GRAY, font=("Segoe UI", 8), anchor="w", tags="dynamic_det")
+                        self.details_canvas.create_text(self._cs(370), y + row_h // 2, text=f"{pct}%", fill=TEXT_GRAY, font=self._cfont(8), anchor="w", tags="dynamic_det")
 
-                self.details_canvas.create_rectangle(0, 0, APP_WIDTH, list_start_y, fill=COLOR_HEADER, outline="", tags="dynamic_det")
+                self.details_canvas.create_rectangle(0, 0, cw, list_start_y, fill=COLOR_HEADER, outline="", tags="dynamic_det")
                 title_color = "#4caf7d" if self.view_last_fight else TEXT_YELLOW
-                self.details_canvas.create_text(20, 18, text=f"📊 Estatísticas: {target_char}", fill=title_color, font=("Segoe UI", 10, "bold"), anchor="w", tags="dynamic_det")
-                self.details_canvas.create_text(20, 40, text=f"Total: {self._format_num(total_val)}  |  Média: {self._format_num(avg)} / turno", fill="#ffffff", font=("Segoe UI", 9), anchor="w", tags="dynamic_det")
+                self.details_canvas.create_text(self._cs(20), self._cs(18), text=f"📊 Estatísticas: {target_char}", fill=title_color, font=self._cfont(10, bold=True), anchor="w", tags="dynamic_det")
+                self.details_canvas.create_text(self._cs(20), self._cs(40), text=f"Total: {self._format_num(total_val)}  |  Média: {self._format_num(avg)} / turno", fill="#ffffff", font=self._cfont(9), anchor="w", tags="dynamic_det")
 
             else:
-                self.details_canvas.create_text(APP_WIDTH//2, DETAILS_HEIGHT//2, text="Nenhum personagem ativo para análise.", fill=TEXT_GRAY, font=("Segoe UI", 9), anchor="center", tags="dynamic_det")
+                self.details_canvas.create_text(cw // 2, cdh // 2, text="Nenhum personagem ativo para análise.", fill=TEXT_GRAY, font=self._cfont(9), anchor="center", tags="dynamic_det")
 
     def _open_settings(self):
         open_settings_window(
@@ -4325,7 +4428,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_1_7_3_1")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_1_7_4_0")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

@@ -159,6 +159,15 @@ def compute_ui_scale(screen_w: int, screen_h: int) -> float:
     return max(MONO_MIN_SCALE, min(MONO_MAX_SCALE, round(raw, 4)))
 
 
+def clamp_scale_percent(val) -> int:
+    """Normaliza percentual de escala do usuário para 75%..150% em passos de 5%."""
+    try:
+        iv = int(round(float(val) / 5.0) * 5)
+    except (ValueError, TypeError):
+        return 100
+    return max(75, min(150, iv))
+
+
 def format_thousands(val: int) -> str:
     n = int(round(val))
     if n == 0:
@@ -884,10 +893,12 @@ class VerticalPartyRailOverlay:
         self._tile_cache = {}
 
     def update_scale(self, ui_scale: float, screen_w: int, screen_h: int):
-        self.ui_scale = float(ui_scale)
+        self.ui_scale = max(0.48, min(3.2, float(ui_scale)))
         self.screen_w = int(screen_w)
         self.screen_h = int(screen_h)
         self._init_metrics()
+        self.pos_x = max(0, min(self.pos_x, max(0, self.screen_w - self.rail_w)))
+        self.pos_y = max(0, min(self.pos_y, max(0, self.screen_h - self._s(90, 60))))
         for idx, (cname, _dmg, _br) in enumerate(self._render_entries):
             ty = float(self.pad_t + idx * self.slot_step)
             self._card_target_y[cname] = ty
@@ -1497,6 +1508,8 @@ class MonoAccountOverlay:
         initial_party_rail_enabled=None,
         initial_party_rail_x=None,
         initial_party_rail_y=None,
+        initial_scale_percent=100,
+        initial_party_rail_scale_percent=100,
     ):
         self.root = root
         self.base_dir = base_dir
@@ -1513,6 +1526,8 @@ class MonoAccountOverlay:
         self._on_hero_chars_changed = on_hero_chars_changed
         self._on_party_rail_changed = on_party_rail_changed
         self._on_party_rail_position_changed = on_party_rail_position_changed
+        self.user_scale_percent = clamp_scale_percent(initial_scale_percent)
+        self.party_rail_scale_percent = clamp_scale_percent(initial_party_rail_scale_percent)
 
         self.icon_manager = SkillIconManager(base_dir, resource_resolver=resource_resolver)
         self._presenter = _Win32LayeredPresenter()
@@ -1641,7 +1656,7 @@ class MonoAccountOverlay:
         self.party_rail = VerticalPartyRailOverlay(
             root=self.root,
             base_dir=self.base_dir,
-            ui_scale=self.ui_scale,
+            ui_scale=self.base_ui_scale * (self.party_rail_scale_percent / 100.0),
             resource_resolver=resource_resolver,
             find_avatar_file=find_avatar_file,
             get_top_hwnd=self._get_top_hwnd,
@@ -1660,41 +1675,104 @@ class MonoAccountOverlay:
         return max(minimum, int(round(base_px * self.ui_scale)))
 
     def _init_scaled_metrics(self, screen_w: int, screen_h: int):
-        """Calcula todas as dimensões em pixels proporcionais à tela do usuário (padrão 1080p)."""
+        """Calcula todas as dimensões em pixels proporcionais à tela do usuário e à escala escolhida."""
         self.screen_w = int(screen_w)
         self.screen_h = int(screen_h)
-        self.ui_scale = compute_ui_scale(self.screen_w, self.screen_h)
+        self.base_ui_scale = compute_ui_scale(self.screen_w, self.screen_h)
+        u_pct = getattr(self, "user_scale_percent", 100)
+        self.ui_scale = max(0.48, min(3.2, self.base_ui_scale * (u_pct / 100.0)))
 
-        self.win_width = self._s(BASE_WINDOW_WIDTH, 240)
+        self.win_width = self._s(BASE_WINDOW_WIDTH, 200)
         self.right_pad = self._s(BASE_RIGHT_PAD, 6)
         self.shadow_pad = self._s(BASE_SHADOW_PAD, 5)
-        self.max_height = self._s(BASE_MAX_HEIGHT, 280)
+        self.max_height = self._s(BASE_MAX_HEIGHT, 240)
 
-        self.record_box_w = self._s(BASE_RECORD_BOX_W, 84)
-        self.record_box_h = self._s(BASE_RECORD_BOX_H, 36)
+        self.record_box_w = self._s(BASE_RECORD_BOX_W, 74)
+        self.record_box_h = self._s(BASE_RECORD_BOX_H, 32)
         self.record_box_y = self._s(BASE_RECORD_BOX_Y, 4)
-        self.header_base_y = self._s(BASE_HEADER_BASE_Y, 50)
-        self.prog_w = self._s(BASE_PROG_W, 180)
-        self.prog_h = self._s(BASE_PROG_H, 6)
-        self.cards_start_y = self._s(BASE_CARDS_START_Y, 110)
+        self.header_base_y = self._s(BASE_HEADER_BASE_Y, 44)
+        self.prog_w = self._s(BASE_PROG_W, 150)
+        self.prog_h = self._s(BASE_PROG_H, 5)
+        self.cards_start_y = self._s(BASE_CARDS_START_Y, 96)
 
         self.card_radius = self._s(BASE_CARD_RADIUS, 4)
-        self.card_gap = self._s(BASE_CARD_GAP, 5)
-        self.card_header_h = self._s(BASE_CARD_HEADER_H, 21)
-        self.card_pad_x = self._s(BASE_CARD_PAD_X, 6)
+        self.card_gap = self._s(BASE_CARD_GAP, 4)
+        self.card_header_h = self._s(BASE_CARD_HEADER_H, 18)
+        self.card_pad_x = self._s(BASE_CARD_PAD_X, 5)
         self.card_pad_bottom = self._s(BASE_CARD_PAD_BOTTOM, 3)
-        self.card_min_w = self._s(BASE_CARD_MIN_W, 115)
+        self.card_min_w = self._s(BASE_CARD_MIN_W, 100)
         self.card_max_w = self.win_width - (self.right_pad * 2)
 
-        self.icon_base_size = self._s(BASE_ICON_SIZE, 20)
-        self.icon_min_size = self._s(BASE_ICON_MIN_SIZE, 14)
+        self.icon_base_size = self._s(BASE_ICON_SIZE, 18)
+        self.icon_min_size = self._s(BASE_ICON_MIN_SIZE, 13)
         self.icon_gap = self._s(BASE_ICON_GAP, 3)
-        self.icon_label_h = self._s(BASE_ICON_LABEL_H, 9)
+        self.icon_label_h = self._s(BASE_ICON_LABEL_H, 8)
         self._record_box_pil = None
         self._hover_controls_pil = None
         self._auto_badge_pil = None
+        if hasattr(self, "_card_bg_cache"):
+            self._card_bg_cache.clear()
+        if hasattr(self, "_prog_bar_cache"):
+            self._prog_bar_cache.clear()
+        if hasattr(self, "_text_sprite_cache"):
+            self._text_sprite_cache.clear()
         if hasattr(self, "party_rail") and self.party_rail is not None:
-            self.party_rail.update_scale(self.ui_scale, self.screen_w, self.screen_h)
+            r_pct = getattr(self, "party_rail_scale_percent", 100)
+            self.party_rail.update_scale(self.base_ui_scale * (r_pct / 100.0), self.screen_w, self.screen_h)
+
+    def _relayout_visible_turns(self):
+        """Recalcula posições e tamanhos dos cards de turno já visíveis (ex.: ao mudar escala ao vivo)."""
+        cursor_y = 0.0
+        for t_idx in self._turn_order:
+            t_info = self._turns_data.get(t_idx)
+            if not t_info:
+                continue
+            skills = t_info.get("skills") or []
+            card_w, card_h, icon_sz, icon_gap = self._compute_single_row_metrics(len(skills))
+            self._turn_widths[t_idx] = card_w
+            self._turn_heights[t_idx] = card_h
+            self._turn_icon_sizes[t_idx] = icon_sz
+            self._turn_target_y[t_idx] = cursor_y
+            self._turn_cur_y[t_idx] = cursor_y
+            for slot_idx, (sk_name, _sk_dmg, _sk_hits) in enumerate(skills):
+                tx = float(self.card_pad_x + slot_idx * (icon_sz + icon_gap))
+                key = (t_idx, sk_name)
+                self._icon_target_x[key] = tx
+                self._icon_cur_x[key] = tx
+            cursor_y += card_h + self.card_gap
+        if self._turn_order:
+            content_h = int(cursor_y)
+        elif not self.active_char:
+            content_h = self._s(48, 32)
+        else:
+            content_h = 0
+        self.cur_height = min(self.cards_start_y + content_h + self.shadow_pad, self.max_height)
+
+    def set_scale_percent(self, percent: int):
+        """Altera a escala do Modo Foco (direita) ao vivo (75%..150%, passo 5%)."""
+        pct = clamp_scale_percent(percent)
+        if pct == self.user_scale_percent:
+            return
+        old_w = self.win_width
+        right_anchor = self.pos_x + old_w
+        self.user_scale_percent = pct
+        self._init_scaled_metrics(self.screen_w, self.screen_h)
+        self.pos_x = max(4, min(self.screen_w - self.win_width - 4, right_anchor - self.win_width))
+        self.pos_y = max(0, min(self.pos_y, max(0, self.screen_h - 60)))
+        self._relayout_visible_turns()
+        self._last_data_sig = None
+        self._apply_geometry()
+        if self.visible:
+            self._render()
+
+    def set_party_rail_scale_percent(self, percent: int):
+        """Altera a escala da Barra Lateral de Equipe (esquerda) ao vivo (75%..150%, passo 5%)."""
+        pct = clamp_scale_percent(percent)
+        if pct == self.party_rail_scale_percent:
+            return
+        self.party_rail_scale_percent = pct
+        if hasattr(self, "party_rail") and self.party_rail is not None:
+            self.party_rail.update_scale(self.base_ui_scale * (pct / 100.0), self.screen_w, self.screen_h)
 
     # ============================== CONTROLE DE JANELA ==============================
 

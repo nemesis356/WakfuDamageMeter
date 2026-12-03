@@ -19,10 +19,40 @@ sys.path.insert(0, REPO_DIR)
 
 
 def test_syntax():
-    py_compile.compile(os.path.join(REPO_DIR, "Wakfu Damage Meter.py"), doraise=True)
-    py_compile.compile(os.path.join(REPO_DIR, "modo_monoconta.py"), doraise=True)
-    py_compile.compile(os.path.join(REPO_DIR, "janela_configuracoes.py"), doraise=True)
-    print("[PASS] 1. Sintaxe Python OK")
+    import ast, builtins
+    builtin_names = set(dir(builtins)) | {"__file__", "__name__", "__package__", "__doc__", "__spec__"}
+    for fname in ("Wakfu Damage Meter.py", "modo_monoconta.py", "janela_configuracoes.py"):
+        fpath = os.path.join(REPO_DIR, fname)
+        py_compile.compile(fpath, doraise=True)
+        with open(fpath, "r", encoding="utf-8") as f:
+            tree = ast.parse(f.read(), filename=fpath)
+        defs = set(builtin_names)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                defs.add(node.name)
+            elif isinstance(node, ast.Import):
+                for a in node.names:
+                    defs.add(a.asname or a.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom):
+                for a in node.names:
+                    defs.add(a.asname or a.name)
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for t in targets:
+                    for sub in ast.walk(t):
+                        if isinstance(sub, ast.Name):
+                            defs.add(sub.id)
+            elif isinstance(node, (ast.For, ast.With, ast.ExceptHandler, ast.comprehension)):
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+                        defs.add(sub.id)
+                if isinstance(node, ast.ExceptHandler) and node.name:
+                    defs.add(node.name)
+            elif isinstance(node, ast.arg):
+                defs.add(node.arg)
+        undef = [(n.lineno, n.id) for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in defs]
+        assert not undef, f"Nomes indefinidos em {fname}: {undef[:5]}"
+    print("[PASS] 1. Sintaxe Python + auditoria AST (0 nomes indefinidos) OK")
 
 
 def test_assets_and_icons():
@@ -331,6 +361,24 @@ def test_modo_foco(wdm):
         assert rail._reveal_target == 0.0
         rail.on_new_fight_start()
         assert rail._render_entries == [], "Regressão BUG-RAIL-02: on_new_fight_start deve limpar _render_entries!"
+
+        # Escalas independentes (75%..150%, passo 5%) para Modo Foco (direita) e Barra Lateral (esquerda)
+        assert mm.clamp_scale_percent(60) == 75
+        assert mm.clamp_scale_percent(77) == 75
+        assert mm.clamp_scale_percent(78) == 80
+        assert mm.clamp_scale_percent(113) == 115
+        assert mm.clamp_scale_percent(180) == 150
+        overlay._init_scaled_metrics(1920, 1080)
+        w_foco_100 = overlay.win_width
+        w_rail_100 = rail.rail_w
+        overlay.set_scale_percent(125)
+        assert overlay.user_scale_percent == 125 and overlay.win_width > w_foco_100
+        assert rail.rail_w == w_rail_100, "Escala do Modo Foco não deve alterar a Barra Lateral!"
+        overlay.set_party_rail_scale_percent(80)
+        assert overlay.party_rail_scale_percent == 80 and rail.rail_w < w_rail_100
+        assert overlay.user_scale_percent == 125, "Escala da Barra Lateral não deve alterar o Modo Foco!"
+        overlay.set_scale_percent(100)
+        overlay.set_party_rail_scale_percent(100)
 
         overlay.cleanup()
         print("[PASS] 5. Modo Foco + Heróis + Barra Vertical de Equipe (720p-4K) OK")

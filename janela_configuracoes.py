@@ -63,7 +63,7 @@ FONT_SM = ("Segoe UI", 8)
 FONT_SM_SB = ("Segoe UI", 8, "bold")
 
 WIN_W = 884
-WIN_H = 650
+WIN_H = 692
 HEADER_H = 54
 CORNER_RADIUS = 20
 
@@ -338,9 +338,20 @@ class ToggleSwitch(tk.Canvas):
 
 
 class GoldenSlider(tk.Canvas):
-    """Slider dourado customizado (10% a 100%) com feedback ao vivo."""
+    """Slider dourado customizado com faixa e passo configuráveis e feedback ao vivo."""
 
-    def __init__(self, parent, variable: tk.IntVar, command=None, width=392, bg_parent=BG_SHELL):
+    def __init__(
+        self,
+        parent,
+        variable: tk.IntVar,
+        command=None,
+        width=392,
+        bg_parent=BG_SHELL,
+        min_val: int = 10,
+        max_val: int = 100,
+        step: int = 1,
+        default_mark: int = None,
+    ):
         super().__init__(
             parent, width=width, height=22, bg=bg_parent,
             highlightthickness=0, bd=0, cursor="hand2"
@@ -348,8 +359,10 @@ class GoldenSlider(tk.Canvas):
         self._var = variable
         self._command = command
         self._width = width
-        self._min = 10
-        self._max = 100
+        self._min = int(min_val)
+        self._max = int(max_val)
+        self._step = max(1, int(step))
+        self._default_mark = default_mark
         self._enabled = True
         self._dragging = False
         self._pad = 9
@@ -370,7 +383,9 @@ class GoldenSlider(tk.Canvas):
     def _val_from_x(self, x: float) -> int:
         usable = max(1.0, self._width - self._pad * 2)
         ratio = max(0.0, min(1.0, (x - self._pad) / usable))
-        return int(round(self._min + ratio * (self._max - self._min)))
+        raw = self._min + ratio * (self._max - self._min)
+        snapped = self._min + int(round((raw - self._min) / float(self._step))) * self._step
+        return max(self._min, min(self._max, snapped))
 
     def _on_press(self, ev):
         if not self._enabled:
@@ -397,13 +412,19 @@ class GoldenSlider(tk.Canvas):
     def _redraw(self):
         self.delete("all")
         val = max(self._min, min(self._max, int(self._var.get())))
-        ratio = (val - self._min) / float(self._max - self._min)
+        span = max(1.0, float(self._max - self._min))
+        ratio = (val - self._min) / span
         usable = max(1.0, self._width - self._pad * 2)
         kx = self._pad + ratio * usable
         cy = 11
 
         # Trilha de fundo
         _draw_rounded_rect_canvas(self, self._pad, cy - 2.5, self._width - self._pad, cy + 2.5, 2.5, fill="#222836", outline="")
+
+        # Marcação discreta no valor padrão (ex.: 100%)
+        if self._default_mark is not None and self._min < self._default_mark < self._max:
+            mx = self._pad + ((self._default_mark - self._min) / span) * usable
+            self.create_line(mx, cy - 6, mx, cy + 6, fill="#444e64", width=1)
 
         # Preenchimento ativo
         fill_c = GOLD if self._enabled else "#4b5364"
@@ -1354,20 +1375,93 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     # ==================== COLUNA ESQUERDA — SEÇÃO 2: APARÊNCIA E SISTEMA ====================
     tk.Label(left_col, text="Aparência e sistema", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x", pady=(0, 8))
 
-    # Opacidade
-    op_hdr = tk.Frame(left_col, bg=BG_SHELL)
+    # Slot adaptativo de sliders (2 sliders ativos por modo, sem controles mortos!)
+    sliders_slot = tk.Frame(left_col, bg=BG_SHELL, height=96)
+    sliders_slot.pack(fill="x", pady=(0, 6))
+    sliders_slot.pack_propagate(False)
+
+    classic_scale_var = getattr(app, "classic_scale_var", None)
+    if classic_scale_var is None:
+        classic_scale_var = tk.IntVar(value=int(getattr(app, "classic_scale_percent", 100)))
+    mono_scale_var = getattr(app, "mono_scale_var", None)
+    if mono_scale_var is None:
+        mono_scale_var = tk.IntVar(value=int(getattr(app, "mono_scale_percent", 100)))
+    rail_scale_var = getattr(app, "mono_party_rail_scale_var", None)
+    if rail_scale_var is None:
+        rail_scale_var = tk.IntVar(value=int(getattr(app, "mono_party_rail_scale_percent", 100)))
+
+    # --- Sliders do Modo Padrão (Opacidade + Tamanho Modo Padrão) ---
+    classic_sliders_frame = tk.Frame(sliders_slot, bg=BG_SHELL)
+
+    op_hdr = tk.Frame(classic_sliders_frame, bg=BG_SHELL)
     op_hdr.pack(fill="x")
-    opacity_lbl = tk.Label(op_hdr, text="Opacidade do fundo (Modo Padrão)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w")
-    opacity_lbl.pack(side="left")
+    tk.Label(op_hdr, text="Opacidade do fundo (Modo Padrão)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
     opacity_val_lbl = tk.Label(op_hdr, text=f"{int(app.opacity_var.get())}%", bg=BG_SHELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
     opacity_val_lbl.pack(side="right")
 
-    def _on_slider_move(val: int):
+    def _on_opacity_slider(val: int):
         opacity_val_lbl.config(text=f"{int(val)}%")
         app._on_opacity_change(val)
 
-    opacity_slider = GoldenSlider(left_col, app.opacity_var, command=_on_slider_move, width=col_w)
-    opacity_slider.pack(anchor="w", pady=(4, 10))
+    opacity_slider = GoldenSlider(classic_sliders_frame, app.opacity_var, command=_on_opacity_slider, width=col_w, min_val=10, max_val=100, step=1)
+    opacity_slider.pack(anchor="w", pady=(3, 8))
+
+    cs_hdr = tk.Frame(classic_sliders_frame, bg=BG_SHELL)
+    cs_hdr.pack(fill="x")
+    tk.Label(cs_hdr, text="Tamanho do Modo Padrão (75% a 150%)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    classic_scale_val_lbl = tk.Label(cs_hdr, text=f"{int(classic_scale_var.get())}%", bg=BG_SHELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
+    classic_scale_val_lbl.pack(side="right")
+
+    def _on_classic_scale_slider(val: int):
+        classic_scale_val_lbl.config(text=f"{int(val)}%")
+        cb = getattr(app, "_on_classic_scale_changed", None)
+        if cb:
+            cb(val)
+
+    classic_scale_slider = GoldenSlider(
+        classic_sliders_frame, classic_scale_var, command=_on_classic_scale_slider,
+        width=col_w, min_val=75, max_val=150, step=5, default_mark=100
+    )
+    classic_scale_slider.pack(anchor="w", pady=(3, 0))
+
+    # --- Sliders do Modo Foco (Tamanho Modo Foco direita + Tamanho Barra Lateral esquerda) ---
+    mono_sliders_frame = tk.Frame(sliders_slot, bg=BG_SHELL)
+
+    ms_hdr = tk.Frame(mono_sliders_frame, bg=BG_SHELL)
+    ms_hdr.pack(fill="x")
+    tk.Label(ms_hdr, text="Tamanho do Modo Foco · direita (75% a 150%)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    mono_scale_val_lbl = tk.Label(ms_hdr, text=f"{int(mono_scale_var.get())}%", bg=BG_SHELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
+    mono_scale_val_lbl.pack(side="right")
+
+    def _on_mono_scale_slider(val: int):
+        mono_scale_val_lbl.config(text=f"{int(val)}%")
+        cb = getattr(app, "_on_mono_scale_changed", None)
+        if cb:
+            cb(val)
+
+    mono_scale_slider = GoldenSlider(
+        mono_sliders_frame, mono_scale_var, command=_on_mono_scale_slider,
+        width=col_w, min_val=75, max_val=150, step=5, default_mark=100
+    )
+    mono_scale_slider.pack(anchor="w", pady=(3, 8))
+
+    rs_hdr = tk.Frame(mono_sliders_frame, bg=BG_SHELL)
+    rs_hdr.pack(fill="x")
+    tk.Label(rs_hdr, text="Tamanho da Barra Lateral · esquerda (75% a 150%)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    rail_scale_val_lbl = tk.Label(rs_hdr, text=f"{int(rail_scale_var.get())}%", bg=BG_SHELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
+    rail_scale_val_lbl.pack(side="right")
+
+    def _on_rail_scale_slider(val: int):
+        rail_scale_val_lbl.config(text=f"{int(val)}%")
+        cb = getattr(app, "_on_mono_party_rail_scale_changed", None)
+        if cb:
+            cb(val)
+
+    rail_scale_slider = GoldenSlider(
+        mono_sliders_frame, rail_scale_var, command=_on_rail_scale_slider,
+        width=col_w, min_val=75, max_val=150, step=5, default_mark=100
+    )
+    rail_scale_slider.pack(anchor="w", pady=(3, 0))
 
     # Atalho de click-through com captura interativa
     hk_hdr = tk.Frame(left_col, bg=BG_SHELL)
@@ -1720,16 +1814,27 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
 
         if is_mono:
             app.opacity_var.set(100)
-            opacity_slider.set_enabled(False)
-            opacity_slider.sync()
-            opacity_lbl.config(text="Opacidade do fundo (100% em combate no Modo Foco)", fg=TXT_MUTED)
-            opacity_val_lbl.config(text="Auto", fg=TXT_MUTED)
+            if classic_sliders_frame.winfo_ismapped():
+                classic_sliders_frame.pack_forget()
+            if not mono_sliders_frame.winfo_ismapped():
+                mono_sliders_frame.pack(fill="both", expand=True)
+            mono_scale_var.set(int(getattr(app, "mono_scale_percent", 100)))
+            rail_scale_var.set(int(getattr(app, "mono_party_rail_scale_percent", 100)))
+            mono_scale_val_lbl.config(text=f"{int(mono_scale_var.get())}%")
+            rail_scale_val_lbl.config(text=f"{int(rail_scale_var.get())}%")
+            mono_scale_slider.sync()
+            rail_scale_slider.sync()
         else:
             app.opacity_var.set(app.classic_opacity_percent)
-            opacity_slider.set_enabled(True)
+            if mono_sliders_frame.winfo_ismapped():
+                mono_sliders_frame.pack_forget()
+            if not classic_sliders_frame.winfo_ismapped():
+                classic_sliders_frame.pack(fill="both", expand=True)
+            opacity_val_lbl.config(text=f"{int(app.classic_opacity_percent)}%")
             opacity_slider.sync()
-            opacity_lbl.config(text="Opacidade do fundo (Modo Padrão)", fg=TXT_SEC)
-            opacity_val_lbl.config(text=f"{int(app.classic_opacity_percent)}%", fg=GOLD)
+            classic_scale_var.set(int(getattr(app, "classic_scale_percent", 100)))
+            classic_scale_val_lbl.config(text=f"{int(classic_scale_var.get())}%")
+            classic_scale_slider.sync()
 
     def _sync_settings_mode_external(new_mode: str):
         if display_mode_var.get() != new_mode:
