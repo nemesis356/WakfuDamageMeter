@@ -575,7 +575,7 @@ def test_historico_combates(wdm):
         listed = store.list_fights(search="S21", pinned_only=True)
         assert len(listed) == 1 and listed[0]["display_title"] == "Calabouço Tortumulto S21"
 
-        # Testa limite automático de 100 lutas não fixadas preservando a luta fixada
+        # Testa limite automático de 100 lutas não fixadas preservando a luta fixada + poda em set_pinned(False) (BUG-008)
         base_rec = hc.build_combat_record_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
         for i in range(1, 106):
             rec_i = json.loads(json.dumps(base_rec))
@@ -583,12 +583,20 @@ def test_historico_combates(wdm):
             store.save_record(rec_i, pinned=False)
         assert store.count_fights() == 101, f"Esperado 100 não fixadas + 1 fixada = 101, encontrado {store.count_fights()}"
         assert len(store.list_fights(pinned_only=True)) == 1
+        # BUG-008: desafixar uma luta quando já existem 100 não fixadas deve podar imediatamente para 100
+        assert store.set_pinned(cid, False) is True
+        assert store.count_fights() == 100, f"BUG-008: set_pinned(False) deixou {store.count_fights()} lutas (>100)!"
+        # Re-fixa a luta mais recente para validar export/import com fixadas
+        latest_id = store.list_fights(limit=1)[0]["id"]
+        assert store.set_pinned(latest_id, True) is True
+        assert store.rename_fight(latest_id, "Calabouço Tortumulto S21") is True
 
-        # Exportar e reimportar em banco limpo
+        # Exportar e reimportar em banco limpo (mesma contagem exata)
         exp_path = os.path.join(tmpd, "backup.json")
-        assert store.export_json(exp_path) == 101
+        assert store.export_json(exp_path) == 100
         store2 = hc.CombatHistoryStore(os.path.join(tmpd, "reimport.db"))
-        assert store2.import_json(exp_path) == 101
+        assert store2.import_json(exp_path) == 100
+        assert store2.count_fights() == 100
         r2 = store2.list_fights(pinned_only=True)
         assert len(r2) == 1 and r2[0]["display_title"] == "Calabouço Tortumulto S21"
 
@@ -634,7 +642,36 @@ def test_historico_combates(wdm):
     assert sg["origin_damage"]["HeroRoub2"] == {"direto": 3000, "invocacoes": 0, "indireto": 800}, f"Ladino Retorno da Adaga incorreto: {sg['origin_damage']['HeroRoub2']}"
     assert sg["origin_damage"]["HeroBel"] == {"direto": 17000, "invocacoes": 0, "indireto": 19000}, f"Beléfone Gãodra/Glifo Hidrólise incorreto: {sg['origin_damage']['HeroBel']}"
 
-    print("[PASS] 7. Motor Etapa 1 (Elementos %/Origens Guia 1.93/Crítico/MaxHit/Duração) + SQLite historico_combates (limite 100) OK")
+    # Regressão BUG-005 (Glifo Hidrólise não roubado por outro aliado) + BUG-006 (ícone Intoxicado) + BUG-007 (main_enemy prioriza chefe inicial sobre Rocha)
+    with open(os.path.join(REPO_DIR, "skill_icons.json"), "r", encoding="utf-8") as f:
+        sicons = json.load(f)
+    assert sicons.get("Intoxicado") == "st_poison_air.png", "BUG-006: ícone de Intoxicado ausente!"
+
+    fs_reg = wdm.FightState()
+    fs_reg.process_line("INFO 15:00:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:00,100 - [_FL_] fightId=9999 ChefeBoss breed : 4324 [901] isControlledByAI=true", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:00,100 - [_FL_] fightId=9999 BelDono breed : 20 [301] isControlledByAI=false", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:00,100 - [_FL_] fightId=9999 BelOutro breed : 20 [302] isControlledByAI=false", suppress_callbacks=True)
+    # Chefe age e spawna mecânica Rocha durante o combate (depois de combat_phase_started)
+    fs_reg.process_line("INFO 15:00:01,000 - [Registro de Lutas] ChefeBoss lança Colapso.", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:01,050 - [_FL_] fightId=9999 Rocha breed : 5875 [902] isControlledByAI=true", suppress_callbacks=True)
+    # BelDono bate mais na Rocha (mecânica) e menos no ChefeBoss, e coloca Glifo Hidrólise
+    fs_reg.process_line("INFO 15:00:02,000 - [Registro de Lutas] BelDono lança Hidrólise.", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:02,010 - [Registro de Lutas] BelDono: Coloca o Glifo Hidrólise", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:02,020 - [Registro de Lutas] Rocha: -50.000 PV (Água)", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:02,030 - [Registro de Lutas] ChefeBoss: -15.000 PV (Água)", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:02,500 - [Registro de Lutas] 50 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    # BelOutro (SEM glifo) joga e encerra o turno -> Glifo Hidrólise do BelDono dispara sem tag
+    fs_reg.process_line("INFO 15:00:03,000 - [Registro de Lutas] BelOutro lança Aurora.", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:03,500 - [Registro de Lutas] 60 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    fs_reg.process_line("INFO 15:00:03,600 - [Registro de Lutas] ChefeBoss: -10.500 PV (Água)", suppress_callbacks=True)
+    s_reg = fs_reg.snapshot()
+    assert sum((s_reg["damage"].get("BelOutro") or {}).values()) == 0, f"BUG-005: BelOutro roubou glifo do BelDono: {s_reg['damage']}"
+    assert sum((s_reg["damage"].get("BelDono") or {}).values()) == 75500, f"BUG-005: BelDono perdeu glifo: {s_reg['damage']}"
+    assert "Efeito Indireto" not in (s_reg["skill_damage"].get("BelOutro", {}).get(1, {})), "BUG-005: skill fantasma Efeito Indireto gerada!"
+    assert s_reg["fight_meta"]["main_enemy"] == "ChefeBoss", f"BUG-007: título incorreto '{s_reg['fight_meta']['main_enemy']}' em vez de 'ChefeBoss'"
+
+    print("[PASS] 7. Motor Etapa 1 (Elementos %/Origens Guia 1.93/BUG-005..008) + SQLite historico_combates (limite 100) OK")
 
 
 def main():

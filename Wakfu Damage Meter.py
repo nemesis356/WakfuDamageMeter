@@ -425,6 +425,7 @@ class FightState:
             self.active_turn_owner = None
             self.last_turn_owner = None
             self.last_placed_glyph = {}
+            self.last_glyph_owner = None
             self.active_turn_actor = None
             self.active_raw_caster = None
             self.last_cast_spell = None
@@ -460,6 +461,7 @@ class FightState:
             self.characters = set()
             self.current_combatants = set()
             self.enemy_entities = set()
+            self.initial_enemies = set()
             self.summon_owner = {}
             self.tag_owner = {}
             self.self_owned_carriers = defaultdict(list)
@@ -564,9 +566,17 @@ class FightState:
             ((name, dmg) for name, dmg in self.enemy_damage_taken.items() if dmg > 0),
             key=lambda it: (-it[1], it[0]),
         )
-        if enemies_ranked:
+        initial_alive = self.initial_enemies & self.enemy_entities
+        initial_ranked = [(name, dmg) for name, dmg in enemies_ranked if name in initial_alive]
+        if initial_ranked:
+            main_enemy = initial_ranked[0][0]
+            enemies_list = [name for name, _ in enemies_ranked]
+        elif enemies_ranked:
             main_enemy = enemies_ranked[0][0]
             enemies_list = [name for name, _ in enemies_ranked]
+        elif initial_alive:
+            enemies_list = sorted(self.enemy_entities)
+            main_enemy = sorted(initial_alive)[0]
         elif self.enemy_entities:
             enemies_list = sorted(self.enemy_entities)
             main_enemy = enemies_list[0]
@@ -928,6 +938,8 @@ class FightState:
                     if is_ai is True:
                         if name not in self.summon_owner and name not in self.current_combatants:
                             self.enemy_entities.add(name)
+                            if not self.combat_phase_started:
+                                self.initial_enemies.add(name)
                             if self.is_ai_controlled.get(name) is not False:
                                 self.is_ai_controlled[name] = True
                     else:
@@ -1212,9 +1224,20 @@ class FightState:
                     and self.last_turn_owner
                     and self._is_player_entity(self.last_turn_owner)
                 ):
-                    caster = self.last_turn_owner
-                    if not matched_skill and self.last_placed_glyph.get(caster):
-                        matched_skill = self.last_placed_glyph[caster]
+                    if self.last_placed_glyph.get(self.last_turn_owner):
+                        caster = self.last_turn_owner
+                        if not matched_skill:
+                            matched_skill = self.last_placed_glyph[caster]
+                    elif (
+                        self.last_glyph_owner
+                        and self._is_player_entity(self.last_glyph_owner)
+                        and self.last_placed_glyph.get(self.last_glyph_owner)
+                    ):
+                        caster = self.last_glyph_owner
+                        if not matched_skill:
+                            matched_skill = self.last_placed_glyph[caster]
+                    else:
+                        caster = self.last_turn_owner
 
                 if sign == "+" and is_ally_target:
                     resolved_c = self._resolve_caster_owner(caster) if caster else None
@@ -1584,6 +1607,8 @@ class FightState:
                 owner_caster = self._resolve_caster_owner(self.current_caster)
                 self._safe_assign_tag(effect, owner_caster)
                 self.last_placed_glyph[owner_caster] = effect
+                if self._is_player_entity(owner_caster):
+                    self.last_glyph_owner = owner_caster
                 self.version += 1
                 return
 

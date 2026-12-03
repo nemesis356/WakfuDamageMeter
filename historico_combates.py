@@ -581,6 +581,8 @@ class CombatHistoryStore:
         with self._lock:
             with self._connect() as conn:
                 cur = conn.execute("UPDATE combates SET pinned = ? WHERE id = ?", (1 if pinned else 0, int(combat_id)))
+                if not pinned and cur.rowcount > 0:
+                    self._prune_unpinned_locked(conn)
                 conn.commit()
                 return cur.rowcount > 0
 
