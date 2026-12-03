@@ -21,7 +21,7 @@ sys.path.insert(0, REPO_DIR)
 def test_syntax():
     import ast, builtins
     builtin_names = set(dir(builtins)) | {"__file__", "__name__", "__package__", "__doc__", "__spec__"}
-    for fname in ("Wakfu Damage Meter.py", "modo_monoconta.py", "janela_configuracoes.py"):
+    for fname in ("Wakfu Damage Meter.py", "modo_monoconta.py", "janela_configuracoes.py", "historico_combates.py"):
         fpath = os.path.join(REPO_DIR, fname)
         py_compile.compile(fpath, doraise=True)
         with open(fpath, "r", encoding="utf-8") as f:
@@ -497,6 +497,80 @@ def test_janela_configuracoes():
         root.destroy()
 
 
+def test_historico_combates(wdm):
+    import tempfile
+    import historico_combates as hc
+
+    fs = wdm.FightState()
+    fs.process_line("INFO 14:00:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 HeroSram breed : 4 [101] isControlledByAI=false", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 HeroRoub breed : 13 [102] isControlledByAI=false", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 Tortumulto breed : 4500 [901] isControlledByAI=true", suppress_callbacks=True)
+
+    # Direto (Crítico + split Armadura -> Max Hit combinado = 12.000)
+    fs.process_line("INFO 14:00:05,000 - [Registro de Lutas] HeroSram lança Golpe Enérgico. (Crítico)", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:05,050 - [Registro de Lutas] Tortumulto: -8.000 PV (Ar)", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:05,060 - [Registro de Lutas] Tortumulto: -4.000 PV (Ar) (Armadura)", suppress_callbacks=True)
+    # Indireto (DoT Hemorragia)
+    fs.process_line("INFO 14:00:05,100 - [Registro de Lutas] Tortumulto: Hemorragia (Nv. 40)", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:10,000 - [Registro de Lutas] Tortumulto: -3.000 PV (Luz) (Fogo) (Hemorragia)", suppress_callbacks=True)
+    # Invocação / Clone (Dublê do Sram)
+    fs.process_line("INFO 14:00:12,000 - [Registro de Lutas] Dublê lança Golpe Enérgico.", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:12,050 - [Registro de Lutas] Tortumulto: -5.000 PV (Ar)", suppress_callbacks=True)
+    # Bomba do Ladino (invocação) + dano do chefe (NÃO deve aparecer no ranking do banco!)
+    fs.process_line("INFO 14:00:20,000 - [Registro de Lutas] HeroRoub lança Bomba Imolante.", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:21,000 - [Registro de Lutas] Tortumulto: -10.000 PV (Fogo) (Bomba Imolante)", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:25,000 - [Registro de Lutas] Tortumulto lança Esmagar.", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:25,050 - [Registro de Lutas] HeroSram: -2.000 PV (Terra)", suppress_callbacks=True)
+    fs.process_line("INFO 14:01:30,000 - [FIGHT] End fight with id 7777", suppress_callbacks=True)
+
+    snap = fs.snapshot()
+    # Valida invariantes no FightState
+    assert snap["element_damage"]["HeroSram"] == {"Ar": 17000, "Fogo": 3000}, f"Elementos incorretos: {snap['element_damage']}"
+    assert snap["origin_damage"]["HeroSram"] == {"direto": 12000, "invocacoes": 5000, "indireto": 3000}, f"Origens incorretas: {snap['origin_damage']}"
+    assert snap["origin_damage"]["HeroRoub"]["invocacoes"] == 10000
+    assert snap["casts_total"]["HeroSram"] == 2 and snap["casts_crit"]["HeroSram"] == 1
+    assert snap["max_hit_by_char"]["HeroSram"]["amount"] == 12000
+    assert snap["max_hit_by_char"]["HeroSram"]["crit"] is True
+    assert snap["fight_meta"]["duration_sec"] == 90.0
+    assert snap["fight_meta"]["fight_type"] == "PvM"
+    assert snap["fight_meta"]["main_enemy"] == "Tortumulto"
+
+    # Valida SQLite CRUD, retenção de fixadas e Export/Import JSON
+    with tempfile.TemporaryDirectory() as tmpd:
+        db_path = os.path.join(tmpd, "test_combates.db")
+        store = hc.CombatHistoryStore(db_path, max_unpinned=10)
+        cid = store.save_fight_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
+        assert cid is not None and cid >= 1
+
+        # Duplicata do mesmo fight_id não insere 2x
+        cid_dup = store.save_fight_from_snapshot(snap, class_map=wdm.CLASS_MAP, special_summon_names=wdm.SPECIAL_SUMMON_NAMES)
+        assert cid_dup == cid and store.count_fights() == 1
+
+        full = store.get_fight(cid)
+        assert full["display_title"] == "Tortumulto"
+        assert full["meta"]["total_damage"] == 30000
+        names_db = [c["name"] for c in full["combatants"]]
+        assert names_db == ["HeroSram", "HeroRoub"], f"Monstro inimigo vazou ou ordem errada: {names_db}"
+        assert "Tortumulto" not in names_db
+
+        # Fixar, renomear e buscar
+        assert store.set_pinned(cid, True) is True
+        assert store.rename_fight(cid, "Calabouço Tortumulto S21") is True
+        listed = store.list_fights(search="S21", pinned_only=True)
+        assert len(listed) == 1 and listed[0]["display_title"] == "Calabouço Tortumulto S21"
+
+        # Exportar e reimportar em banco limpo
+        exp_path = os.path.join(tmpd, "backup.json")
+        assert store.export_json(exp_path) == 1
+        store2 = hc.CombatHistoryStore(os.path.join(tmpd, "reimport.db"))
+        assert store2.import_json(exp_path) == 1
+        r2 = store2.list_fights(pinned_only=True)
+        assert len(r2) == 1 and r2[0]["display_title"] == "Calabouço Tortumulto S21"
+
+    print("[PASS] 7. Motor Etapa 1 (Elementos/Origens/Crítico/MaxHit/Duração) + SQLite historico_combates OK")
+
+
 def main():
     test_syntax()
     test_assets_and_icons()
@@ -505,6 +579,7 @@ def main():
     test_fight_state(wdm)
     test_modo_foco(wdm)
     test_janela_configuracoes()
+    test_historico_combates(wdm)
     print("\nALL SMOKE TESTS PASSED!")
 
 

@@ -41,7 +41,8 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 | :--- | :--- |
 | `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState`, `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Excel, Auto-Updater e orquestração do Modo Foco e Configurações). `APP_VERSION = "1.7.4.0"`. |
 | `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager`, `_FontCache`, `VerticalPartyRailOverlay` (aba vertical flutuante de equipe com fundo 0%, entrada deslizante e troca simultânea de ranking) e `MonoAccountOverlay`. **Zero** lógica de leitura de log ou parsing. |
-| `janela_configuracoes.py` | Módulo isolado da janela de Configurações Minimalista Clean (`884×650`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, layout em 2 colunas sem caixas aninhadas, controle segmentado, switches em pílula, slider dourado, chips de Heróis, listas recuadas com scrollbar discreta e captura interativa de atalho). |
+| `janela_configuracoes.py` | Módulo isolado da janela de Configurações Minimalista Clean (`884×692`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, layout em 2 colunas sem caixas aninhadas, controle segmentado, switches em pílula, sliders dourados adaptativos `75%–150%` passo `5%`, chips de Heróis, listas recuadas com scrollbar discreta e captura interativa de atalho). |
+| `historico_combates.py` | Módulo SQLite nativo (`historico_combates.db`, modo WAL, 0 dependências externas) para histórico rico de combates da Etapa 1 do Dashboard (`v2.0.0.0`): salva apenas aliados + summons/clones sob o dono (até 500 lutas não fixadas + fixadas ilimitadas), com busca, fixar, renomear, excluir e exportar/importar JSON. |
 | `skill_icons.json` | Mapeamento oficial Wakfu 1.94 PT-BR (~1.350+ chaves + 14 regras em `_class_overrides`) ligando nomes de magias, inatos, invocações, bombas, armadilhas, estados indiretos e sublimações aos PNGs em `icones_magias/`. |
 | `icones_magias/` | Pasta com **960 PNGs** oficiais (`890` `sp_*.png` + `70` `st_*.png`) + `LEIA-ME.txt`. |
 | `avatares/` | Retratos das 19 classes (e retratos customizados por nome de personagem) usados no Modo Padrão. |
@@ -127,8 +128,12 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 ## 5. Pendências Atuais e Exatamente Onde Paramamos
 
 ### Estado Atual
-* **Versão atual (`main`, `develop` e tag `v1.7.4.0`):** `v1.7.4.0` — Escala independente de `75%` a `150%` (passo de `5%`) para **Modo Foco (direita)**, **Barra Lateral de Equipe (esquerda)** e **Modo Padrão**, com sliders dourados adaptativos nas Configurações e auditoria AST permanente em `tests/test_smoke.py`.
-* **Deploy e Auto-Updater 100% automatizados:** GitHub Actions (`ci.yml` + `release.yml`) e Secret `UPDATER_REPO_TOKEN` ativos.
+* **Versão em produção (`main` e GitHub Release):** `v1.7.4.0` (escala independente `75%–150%` passo `5%` para Modo Foco, Barra Lateral e Modo Padrão).
+* **Em andamento na branch `develop` (Etapa 1 do Dashboard `v2.0.0.0` — Motor + SQLite):**
+  * `FightState` enriquecido com Elementos de dano (`Fogo`, `Água`, `Terra`, `Ar`, `Luz`, `Stasis`, `Neutro`), Origem do Dano (`direto`, `invocacoes` para summons/clones, `indireto`), Taxa de Crítico (`casts_crit / casts_total`), Maior Impacto (`max_hit_by_char` com recombinação de Armadura) e metadados do combate (`duration_sec`, `fight_type` PvM/PvP, `main_enemy`, `fight_id`).
+  * `historico_combates.py` criado e integrado em background ao fim de cada luta (`historico_combates.db`, até 500 lutas não fixadas, exclusivamente aliados + summons/clones sob o dono, Excel mantido em paralelo).
+  * `.qa_lab/replay_log.py` expandido para 12 camadas de auditoria (validando invariantes de Elementos, Origem, Crítico, Max Hit e filtro anti-monstros no SQLite).
+  * Validado com `7/7` testes em `tests/test_smoke.py` + `0` erros matemáticos nas 21 lutas reais em `.qa_lab/logs/`.
 
 ### Pendências Imediatas (Ação do Desenvolvedor)
-* **Nenhuma pendência aberta.** Projeto estável em `v1.7.4.0` (próxima grande evolução em estudo: Dashboard interativo pós-combate na `v2.0.0.0`).
+* Levar a Etapa 1 ao **Laboratório de Testes** para auditoria aprofundada com logs reais novos; após eventuais ajustes finos do laboratório, iniciar a **Etapa 2 (Dashboard visual com `gemini-frontend-design`)**.
