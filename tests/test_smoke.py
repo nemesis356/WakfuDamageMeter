@@ -505,6 +505,7 @@ def test_historico_combates(wdm):
     fs.process_line("INFO 14:00:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
     fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 HeroSram breed : 4 [101] isControlledByAI=false", suppress_callbacks=True)
     fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 HeroRoub breed : 13 [102] isControlledByAI=false", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 HeroSteam breed : 16 [103] isControlledByAI=false", suppress_callbacks=True)
     fs.process_line("INFO 14:00:00,100 - [_FL_] fightId=7777 Tortumulto breed : 4500 [901] isControlledByAI=true", suppress_callbacks=True)
 
     # Direto (Crítico + split Armadura -> Max Hit combinado = 12.000)
@@ -517,9 +518,12 @@ def test_historico_combates(wdm):
     # Invocação / Clone (Dublê do Sram)
     fs.process_line("INFO 14:00:12,000 - [Registro de Lutas] Dublê lança Golpe Enérgico.", suppress_callbacks=True)
     fs.process_line("INFO 14:00:12,050 - [Registro de Lutas] Tortumulto: -5.000 PV (Ar)", suppress_callbacks=True)
-    # Bomba do Ladino (invocação) + dano do chefe (NÃO deve aparecer no ranking do banco!)
+    # Bomba do Ladino -> dano INDIRETO; Torre do Steamer -> dano INDIRETO; chefe NÃO entra no ranking!
     fs.process_line("INFO 14:00:20,000 - [Registro de Lutas] HeroRoub lança Bomba Imolante.", suppress_callbacks=True)
     fs.process_line("INFO 14:00:21,000 - [Registro de Lutas] Tortumulto: -10.000 PV (Fogo) (Bomba Imolante)", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:22,000 - [Registro de Lutas] HeroSteam: Invoca uma Torre", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:22,100 - [Registro de Lutas] Torre lança Disparo de Stasis.", suppress_callbacks=True)
+    fs.process_line("INFO 14:00:22,150 - [Registro de Lutas] Tortumulto: -6.000 PV (Stasis)", suppress_callbacks=True)
     fs.process_line("INFO 14:00:25,000 - [Registro de Lutas] Tortumulto lança Esmagar.", suppress_callbacks=True)
     fs.process_line("INFO 14:00:25,050 - [Registro de Lutas] HeroSram: -2.000 PV (Terra)", suppress_callbacks=True)
     fs.process_line("INFO 14:01:30,000 - [FIGHT] End fight with id 7777", suppress_callbacks=True)
@@ -528,7 +532,8 @@ def test_historico_combates(wdm):
     # Valida invariantes no FightState
     assert snap["element_damage"]["HeroSram"] == {"Ar": 17000, "Fogo": 3000}, f"Elementos incorretos: {snap['element_damage']}"
     assert snap["origin_damage"]["HeroSram"] == {"direto": 12000, "invocacoes": 5000, "indireto": 3000}, f"Origens incorretas: {snap['origin_damage']}"
-    assert snap["origin_damage"]["HeroRoub"]["invocacoes"] == 10000
+    assert snap["origin_damage"]["HeroRoub"]["indireto"] == 10000 and snap["origin_damage"]["HeroRoub"]["invocacoes"] == 0
+    assert snap["origin_damage"]["HeroSteam"]["indireto"] == 6000 and snap["origin_damage"]["HeroSteam"]["invocacoes"] == 0
     assert snap["casts_total"]["HeroSram"] == 2 and snap["casts_crit"]["HeroSram"] == 1
     assert snap["max_hit_by_char"]["HeroSram"]["amount"] == 12000
     assert snap["max_hit_by_char"]["HeroSram"]["crit"] is True
@@ -555,10 +560,10 @@ def test_historico_combates(wdm):
 
         full = store.get_fight(cid)
         assert full["display_title"] == "Tortumulto"
-        assert full["meta"]["total_damage"] == 30000
+        assert full["meta"]["total_damage"] == 36000
         names_db = [c["name"] for c in full["combatants"]]
-        assert names_db == ["HeroSram", "HeroRoub"], f"Monstro inimigo vazou ou ordem errada: {names_db}"
-        assert "Tortumulto" not in names_db
+        assert names_db == ["HeroSram", "HeroRoub", "HeroSteam"], f"Monstro inimigo vazou ou ordem errada: {names_db}"
+        assert "Tortumulto" not in names_db and "Torre" not in names_db
         sram_db = full["combatants"][0]
         assert sram_db["element_pcts"] == {"Ar": 85, "Fogo": 15}
         assert sum(sram_db["element_pcts"].values()) == 100

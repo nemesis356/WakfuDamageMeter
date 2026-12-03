@@ -118,9 +118,17 @@ CLASS_MAP = {
 
 ROUBLARD_BOMBS = frozenset({
     "Bomba de Fogo", "Bomba de Água", "Bomba de Agua",
-    "Bomba Imolante", "Bomba Ofuscante",
-    "Bomba Paralisante", "Bomba Cegante", "Megabomba"
+    "Bomba Imolante", "Bomba Ofuscante", "Bomba Asfixiante",
+    "Bomba Paralisante", "Bomba Cegante", "Bomba Pegajosa",
+    "Explobomba", "Megabomba",
 })
+
+STEAMER_TOWERS = frozenset({
+    "Torre", "Torre Steamer", "Torreta", "Torrella", "Torre de Stasis",
+})
+
+# Mecanismos cujo dano no Wakfu é oficialmente indireto (nunca entra como "invocacoes")
+INDIRECT_MECHANISM_NAMES = ROUBLARD_BOMBS | STEAMER_TOWERS
 
 SRAM_DOUBLES = frozenset({
     "Dublê", "Dublê Sram", "Duble", "Duble Sram", "Double", "Double Sram"
@@ -132,8 +140,8 @@ ZOBAL_CLONES = frozenset({
 })
 
 SPECIAL_SUMMON_NAMES = ROUBLARD_BOMBS | SRAM_DOUBLES | ZOBAL_CLONES
-SUMMON_OR_CLONE_TAGS = SPECIAL_SUMMON_NAMES | frozenset({
-    "Torre", "Microbot", "Awaw", "Ladinobot",
+SUMMON_OR_CLONE_TAGS = SRAM_DOUBLES | ZOBAL_CLONES | frozenset({
+    "Microbot", "Awaw", "Ladinobot",
     "Baliza de Destruição", "Baliza de Contato", "Baliza de Alinhamento",
     "Engrenagem", "Sinistro", "Mostrador", "Miaw", "Miaw Negro",
     "Boneca", "Boneca Bloqueadora", "Boneca Inflável", "Boneca Sacrificial",
@@ -1215,16 +1223,27 @@ class FightState:
                                 elem = _extract_damage_element(tag_list)
                                 self.element_damage[caster][elem] += amount
 
-                                # Origem do dano: Direto / Invocações (summons e clones) / Indireto-DoT
-                                is_from_summon_or_clone = (
-                                    (is_direct_cast and bool(self.active_raw_caster) and self.active_raw_caster != caster)
-                                    or (
-                                        raw_caster_for_pv != caster
-                                        and (raw_caster_for_pv in self.summon_owner or raw_caster_for_pv in SPECIAL_SUMMON_NAMES)
-                                    )
-                                    or (skill_name in self.summon_owner or skill_name in SUMMON_OR_CLONE_TAGS)
+                                # Origem do dano: Direto / Invocações (summons e clones) / Indireto (DoTs, Bombas do Ladino, Torres do Steamer, glifos, armadilhas, reflexos)
+                                is_indirect_mechanism = (
+                                    skill_name in INDIRECT_MECHANISM_NAMES
+                                    or raw_caster_for_pv in INDIRECT_MECHANISM_NAMES
+                                    or (is_direct_cast and self.active_raw_caster in INDIRECT_MECHANISM_NAMES)
+                                    or any(t in INDIRECT_MECHANISM_NAMES for t in special_tags)
                                 )
-                                if is_from_summon_or_clone:
+                                is_from_summon_or_clone = (
+                                    not is_indirect_mechanism
+                                    and (
+                                        (is_direct_cast and bool(self.active_raw_caster) and self.active_raw_caster != caster)
+                                        or (
+                                            raw_caster_for_pv != caster
+                                            and (raw_caster_for_pv in self.summon_owner or raw_caster_for_pv in SPECIAL_SUMMON_NAMES)
+                                        )
+                                        or (skill_name in self.summon_owner or skill_name in SUMMON_OR_CLONE_TAGS)
+                                    )
+                                )
+                                if is_indirect_mechanism:
+                                    origin = "indireto"
+                                elif is_from_summon_or_clone:
                                     origin = "invocacoes"
                                 elif not is_direct_cast:
                                     origin = "indireto"
