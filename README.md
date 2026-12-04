@@ -31,7 +31,7 @@ Histórico completo salvo localmente em **SQLite** (`historico_combates.db`, ret
   </p>
 
 * **Modo Foco (Solo / Heróis):** Overlay independente em **RGBA 32-bit** (transparência real por pixel no Windows) com escala independente (`75%–150%`). Exibe o total acumulado com delta flutuante, resumo **Em 1 alvo · N alvos**, **Recorde a Bater** individual com barra de progresso e os cards dos **até 3 últimos turnos** em linha única com ícones oficiais, contagem de lançamentos (`xN`) e dano compacto. Fora de combate, os cards se ocultam automaticamente deixando apenas o cabeçalho discreto.
-* **Troca Automática por Turno (Heróis):** alterna o painel automaticamente na primeira ação direta de qualquer personagem marcado em **Heróis Monitorados** (ignorando inimigos, DoTs fora de turno e aliados aleatórios), preservando histórico e recorde individual de cada Herói — com selo `AUTO` e inspeção manual temporária.
+* **Troca Automática por Turno (Heróis):** alterna o painel automaticamente na primeira ação direta do aliado que estiver jogando o turno (ignorando monstros e DoTs fora de turno), já funcionando de imediato sem precisar cadastrar nada; caso queira filtrar apenas seus personagens em grupos maiores, basta marcá-los em **Heróis Monitorados** — preservando histórico e recorde individual de cada Herói com selo `AUTO` e inspeção manual temporária.
 
   <p align="center">
     <img src="docs/images/modo_foco.png" alt="Modo Foco (Solo / Heróis) — Wakfu Damage Meter" width="460">

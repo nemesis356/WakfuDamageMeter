@@ -2581,6 +2581,7 @@ class MonoAccountOverlay:
         if flag != self.auto_switch_enabled:
             self.auto_switch_enabled = flag
             if flag:
+                self._last_seen_turn_actor_seq = 0
                 if not self.hero_chars:
                     self._auto_active_char = ""
                 elif not self._auto_active_char and self.target_char_pref in self.hero_chars:
@@ -2592,8 +2593,12 @@ class MonoAccountOverlay:
         cleaned = {str(c).strip() for c in (hero_chars or ()) if str(c).strip()}
         if cleaned != self.hero_chars:
             self.hero_chars = cleaned
-            if self.auto_switch_enabled and not self.hero_chars:
-                self._auto_active_char = ""
+            if self.auto_switch_enabled:
+                if not self.hero_chars:
+                    self._auto_active_char = ""
+                    self._last_seen_turn_actor_seq = 0
+                elif self._auto_active_char and self._auto_active_char not in self.hero_chars:
+                    self._auto_active_char = ""
             self._last_data_sig = None
 
     def set_party_rail_enabled(self, enabled: bool):
@@ -2637,10 +2642,13 @@ class MonoAccountOverlay:
         self._fight_baseline_records.clear()
         self._last_combat_totals_by_char.clear()
         if self.auto_switch_enabled:
-            if not self.hero_chars or (self._auto_active_char and self._auto_active_char not in self.hero_chars):
+            if self.hero_chars:
+                if self._auto_active_char and self._auto_active_char not in self.hero_chars:
+                    self._auto_active_char = ""
+                    if self.active_char not in self.hero_chars:
+                        self.active_char = None
+            else:
                 self._auto_active_char = ""
-                if self.active_char not in self.hero_chars:
-                    self.active_char = None
         self._fight_baseline_record = self._get_fight_baseline(self.active_char) if self.active_char else 0
         self._turns_data.clear()
         self._turn_order.clear()
@@ -2682,7 +2690,9 @@ class MonoAccountOverlay:
                 return self.target_char_pref
             return None
 
-        # Modo Heróis (Troca Automática): alterna apenas em novas ações diretas de Heróis marcados
+        # Modo AUTO:
+        # - Com Heróis Monitorados marcados: atua como filtro estrito (só alterna entre os marcados).
+        # - Com lista vazia: acompanha automaticamente qualquer aliado jogador do combate.
         snap_ref = snap if isinstance(snap, dict) else data_ctx
         is_active = bool(snap_ref.get("is_combat_active")) and not bool(snap_ref.get("fight_ended"))
         actor = str(snap_ref.get("active_turn_actor") or "").strip()
@@ -2691,12 +2701,39 @@ class MonoAccountOverlay:
         except (ValueError, TypeError):
             seq = 0
 
+        roster_set = set(active_roster or ())
+        ai_map = snap_ref.get("is_ai_controlled") or data_ctx.get("is_ai_controlled") or {}
+        has_filter = bool(self.hero_chars)
+
+        def _is_eligible_auto_ally(cname: str) -> bool:
+            if not cname:
+                return False
+            if has_filter:
+                return cname in self.hero_chars
+            return (cname in roster_set) or (ai_map.get(cname) is False)
+
         if seq > self._last_seen_turn_actor_seq:
             self._last_seen_turn_actor_seq = seq
-            if is_active and actor and actor in self.hero_chars:
+            if is_active and actor and _is_eligible_auto_ally(actor):
                 self._auto_active_char = actor
 
-        if not self.hero_chars:
+        if not has_filter:
+            if self._auto_active_char and (not is_active or not roster_set or self._auto_active_char in roster_set):
+                return self._auto_active_char
+            if is_active and actor and _is_eligible_auto_ally(actor):
+                self._auto_active_char = actor
+                return self._auto_active_char
+            if self.target_char_pref and (not roster_set or self.target_char_pref in roster_set):
+                self._auto_active_char = self.target_char_pref
+                return self._auto_active_char
+            if roster_set:
+                dmg_map = data_ctx.get("damage") or {}
+                best = sorted(
+                    roster_set,
+                    key=lambda c: (-sum(int(v) for v in (dmg_map.get(c) or {}).values() if int(v) > 0), c.lower()),
+                )[0]
+                self._auto_active_char = best
+                return self._auto_active_char
             return self._auto_active_char or None
 
         if self._auto_active_char:
@@ -2706,7 +2743,7 @@ class MonoAccountOverlay:
             self._auto_active_char = self.target_char_pref
             return self._auto_active_char
 
-        in_fight = sorted(self.hero_chars & set(active_roster or ()))
+        in_fight = sorted(self.hero_chars & roster_set)
         self._auto_active_char = in_fight[0] if in_fight else sorted(self.hero_chars)[0]
         return self._auto_active_char
 
@@ -2809,8 +2846,11 @@ class MonoAccountOverlay:
         tracked_names = set()
         if char_name:
             tracked_names.add(char_name)
-        if self.auto_switch_enabled and self.hero_chars:
-            tracked_names.update(self.hero_chars)
+        if self.auto_switch_enabled:
+            if self.hero_chars:
+                tracked_names.update(self.hero_chars)
+            elif active_roster:
+                tracked_names.update(active_roster)
         for cname in tracked_names:
             c_turns = dmg_map.get(cname) or {}
             c_sum = sum(int(v) for v in c_turns.values() if int(v) > 0)
@@ -3512,13 +3552,13 @@ class MonoAccountOverlay:
         if not self._turn_order:
             if not self.active_char:
                 no_heroes_hint = (self.auto_switch_enabled and not self.hero_chars)
-                card_w = self._s(252 if no_heroes_hint else 220, 168 if no_heroes_hint else 148)
+                card_w = self._s(262 if no_heroes_hint else 220, 174 if no_heroes_hint else 148)
                 card_h = self._s(40, 28)
                 card_x = right_edge - card_w
                 card_y = origin_y + 2
                 card_pil = self._get_turn_card_pil(card_w, card_h, 1)
                 cards_layer.alpha_composite(card_pil, (card_x - self.shadow_pad, card_y - self.shadow_pad))
-                prompt_txt = "Clique direito → Heróis Monitorados" if no_heroes_hint else "Clique direito → Personagem"
+                prompt_txt = "Aguardando combate (ou filtre Heróis)" if no_heroes_hint else "Clique direito → Personagem"
                 self._draw_shadow_text(
                     cards_layer, card_x + card_w // 2 + self._s(10, 6), card_y + card_h // 2 + 1,
                     prompt_txt, f_sub_info, MONO_COLOR_TEXT_GOLD,
@@ -3627,7 +3667,7 @@ class MonoAccountOverlay:
 
         shown_record = self._fight_baseline_record or self.records_by_char.get(self.active_char, 0)
         rec_val_txt = format_thousands(shown_record) if shown_record > 0 else "—"
-        empty_lbl = "SEM HERÓIS" if (self.auto_switch_enabled and not self.hero_chars) else "SELECIONE"
+        empty_lbl = "AGUARDANDO" if (self.auto_switch_enabled and not self.hero_chars) else "SELECIONE"
         rec_char_txt = (self.active_char or empty_lbl).upper()[:16]
 
         self._draw_shadow_text(
