@@ -1308,13 +1308,13 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
             mono_heroes_status_lbl.config(text="Desativada · monitora apenas o personagem acima", fg=TXT_MUTED)
         elif n_sel > 0:
             mono_heroes_status_lbl.config(
-                text=f"{n_sel} {'herói marcado' if n_sel == 1 else 'heróis marcados'} · alterna na 1ª ação direta do turno",
+                text=f"Filtro ativo ({n_sel} {'herói' if n_sel == 1 else 'heróis'}) · alterna só entre marcados",
                 fg=GREEN_TXT,
             )
         else:
             mono_heroes_status_lbl.config(
-                text="Marque ao menos 1 herói abaixo para ativar a troca",
-                fg=AMBER,
+                text="Sem filtro · acompanha automaticamente o aliado do turno",
+                fg=GREEN_TXT,
             )
 
         # Inline add input quando usuário clica "+ Adicionar"

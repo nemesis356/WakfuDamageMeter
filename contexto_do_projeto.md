@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v2.0.0.2`)
+# Dossiê Técnico — Wakfu Damage Meter (`v2.0.0.3`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.0.2`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.0.3`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -74,7 +74,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 ### Arquitetura e UI
 * **Desacoplamento estrito:** `modo_monoconta.py` NUNCA deve ler logs ou conter regex de combate; consome apenas `snapshot()`.
-* **Seleção manual preservada + Modo Heróis opcional:** Quando `mono_auto_switch` está desligado (padrão), `_pick_monitored_char` é **estritamente manual** (sem alvo exibe `SELECIONE` e `Clique direito → Personagem`). Quando `mono_auto_switch` está ligado, alterna **somente** em novas ações diretas (`active_turn_actor_seq`) de personagens presentes em `mono_hero_chars` (nunca puxa inimigos, DoTs fora de turno ou jogadores aleatórios; com `mono_hero_chars` vazia exibe `SEM HERÓIS`).
+* **Seleção manual preservada + Modo Heróis opcional:** Quando `mono_auto_switch` está desligado (padrão), `_pick_monitored_char` é **estritamente manual** (sem alvo exibe `SELECIONE` e `Clique direito → Personagem`). Quando `mono_auto_switch` está ligado: se `mono_hero_chars` estiver **vazia**, acompanha automaticamente qualquer aliado jogador (`isControlledByAI=false` / `active_roster`) na 1ª ação direta do turno (nunca puxa inimigos IA ou DoTs fora de turno; antes de qualquer luta exibe `AGUARDANDO`); se `mono_hero_chars` estiver **preenchida**, atua como filtro estrito alternando apenas entre os Heróis marcados.
 * **Preservação do histórico durante a luta:** Ao alternar entre Heróis, NUNCA apagar nem esconder o histórico de turnos de nenhum personagem; os cards só se ocultam quando o combate realmente termina.
 * **Linha única de ícones no Monoconta:** Os ícones de skills de um turno NUNCA quebram para uma segunda linha; reduzem proporcionalmente de tamanho (`icon_base_size` até `icon_min_size`) para caber em uma única linha horizontal.
 * **Máximo de 3 turnos visíveis** (`MONO_MAX_VISIBLE_TURNS = 3`) e **ocultação total dos cards fora de combate**.

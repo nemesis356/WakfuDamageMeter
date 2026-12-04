@@ -253,19 +253,27 @@ def test_modo_foco(wdm):
         overlay.update_from_snapshot(fs.snapshot())
         assert overlay.active_char == "HeroB"
 
-        # Modo Heróis com lista vazia não puxa aleatórios
+        # Modo AUTO com lista vazia acompanha automaticamente o aliado ativo (sem puxar inimigos IA)
         overlay.set_auto_switch(True)
         overlay.set_hero_chars(set())
         overlay.update_from_snapshot(fs.snapshot())
-        assert overlay.active_char is None
+        assert overlay.active_char == "HeroA"
+        assert overlay._fight_baseline_record == 10000
+        assert overlay.records_by_char.get("HeroA") == 12000
 
-        # Modo Heróis ativo com 3 personagens
+        # Inimigo IA não sequestra o painel mesmo no modo AUTO sem filtro
+        fs.process_line("[Registro de Lutas] Boss lança Pancada.", suppress_callbacks=True)
+        fs.process_line("[Registro de Lutas] HeroA: -500 PV (Terra)", suppress_callbacks=True)
+        overlay.update_from_snapshot(fs.snapshot())
+        assert overlay.active_char == "HeroA"
+
+        # Modo Heróis com filtro ativo (3 personagens marcados)
         overlay.set_hero_chars({"HeroA", "HeroB", "HeroC"})
         overlay._last_seen_turn_actor_seq = 0
         overlay.on_new_fight_start()
         overlay.update_from_snapshot(fs.snapshot())
         assert overlay.active_char == "HeroA"
-        assert overlay._fight_baseline_record == 10000
+        assert overlay._fight_baseline_record == 12000
 
         # Aleatório não sequestra o painel
         fs.process_line("[Registro de Lutas] Aleatorio lança Flecha Flamejante.", suppress_callbacks=True)
@@ -294,13 +302,13 @@ def test_modo_foco(wdm):
         assert overlay.active_char == "HeroB"
         assert overlay.auto_switch_enabled is True
 
-        # HeroA T2 -> volta para HeroA preservando T1 e baseline 10000
+        # HeroA T2 -> volta para HeroA preservando T1 e baseline 12000
         fs.process_line("[Registro de Lutas] HeroA lança Sangria Mortal.", suppress_callbacks=True)
         fs.process_line("[Registro de Lutas] Boss: -4.000 PV (Água)", suppress_callbacks=True)
         overlay.update_from_snapshot(fs.snapshot())
         assert overlay.active_char == "HeroA"
         assert overlay._turn_order == [2, 1]
-        assert overlay._fight_baseline_record == 10000
+        assert overlay._fight_baseline_record == 12000
 
         # Fim de luta oculta cards, aplica fade 45% e salva recorde de HeroC
         fs.process_line("INFO [FIGHT] End fight 202", suppress_callbacks=True)
