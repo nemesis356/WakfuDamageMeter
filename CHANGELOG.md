@@ -1,6 +1,16 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.1`).
+
+## [2.0.0.1] - 2026-12-03
+
+### Removido
+* **Geração de planilhas Excel (`.xlsx`) e dependência `openpyxl`:** removidos o diálogo de faixa de nível pós-combate, o arquivo legado `historico_danos.json`, a exportação `Wakfu_Historico_De_Danos.xlsx` e a biblioteca `openpyxl` do executável/pacote — tornando o app mais leve e centralizando 100% do histórico e métricas na **Dashboard Interativa (SQLite)**.
+
+### Alterado
+* **Janela de Configurações (`janela_configuracoes.py`):** seção antiga de Excel substituída pelo bloco limpo **Dashboard e histórico** com acesso direto em 1 clique (**Abrir Dashboard**) e lista ampliada de Companheiros (IA).
+
+---
 
 ## [2.0.0.0] - 2026-12-03
 

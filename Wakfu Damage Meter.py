@@ -29,16 +29,6 @@ import keyboard
 from PIL import Image, ImageDraw, ImageTk, ImageOps
 
 try:
-    import openpyxl
-    from openpyxl.chart import BarChart, LineChart, Reference
-    from openpyxl.styles import Font as CellFont, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    from openpyxl.xml.functions import fromstring
-    HAS_OPENPYXL = True
-except ImportError:
-    HAS_OPENPYXL = False
-
-try:
     from modo_monoconta import MonoAccountOverlay
     HAS_MONOCONTA = True
 except Exception:
@@ -60,23 +50,15 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.0.0"
+APP_VERSION = "2.0.0.1"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
 
 DEFAULT_LOG_PATH = os.path.expandvars(r"%APPDATA%\zaap\gamesLogs\wakfu\logs")
 POLL_INTERVAL_SECONDS = 0.25
 CONFIG_FILENAME = "wakfu_damage_meter_config.json"
-HISTORY_FILENAME = "historico_danos.json"
-EXCEL_FILENAME = "Wakfu_Historico_De_Danos.xlsx"
 
-MAX_FIGHTS_PER_LEVEL = 30
 MAX_ENDED_FIGHT_IDS = 500
-EXCEL_MIN_DAMAGE_SHARE = 0.10  # Participação mínima (10%) no dano total da faixa de nível para exibição no Excel
-
-EXCEL_CHAR_PALETTE = ["2E6BE6", "D9534F", "2E9E5B", "8E44AD", "E67E22", "16A085"]
-C_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
-A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
 BASE_DIR = os.path.dirname(os.path.abspath(sys.argv[0]))
 AVATAR_DIR = os.path.join(BASE_DIR, "avatares")
@@ -376,9 +358,6 @@ BLOCK_RE = re.compile(r"^(?P<who>.+?):\s*[\d.]+\s*Bloqueio\b")
 LEAVE_BATTLE_RE = re.compile(r"^(?P<who>.+?) abandonou a batalha!\s*$")
 OWNED_OBJECT_RE = re.compile(r"^\[(?P<owner>.+?)\]\s+(?P<obj>.+)$")
 
-LEVEL_PREFIX_RE = re.compile(r"^[Nn][íi]vel\s*")
-LEVEL_INVALID_CHARS_RE = re.compile(r"[\\/*?:\[\]]")
-LEVEL_NUM_RE = re.compile(r"\d+")
 VERSION_PART_RE = re.compile(r"(\d+|[a-zA-Z]+)")
 COMBAT_TAG_PREFIX = "[Registro de Lutas]"
 COMBAT_TAG_PREFIX_LEN = len(COMBAT_TAG_PREFIX)
@@ -2481,7 +2460,6 @@ class OverlayApp:
             except Exception: pass
 
         self.settings_window = None
-        self.level_dialog_window = None
         self._modal_dialog_open = False
         self._popup_menu_open = False
         self._settings_dropdown_win = None
@@ -2489,10 +2467,6 @@ class OverlayApp:
         self.show_details = False
         self.roster = set()
         self.included_chars = set()
-        self.excel_enabled = True
-        self.excel_manual_mode = False
-        self.excel_manual_chars = set()
-        self.last_entered_level = ""
         self.display_mode = "classic"
         self.mono_target_char = ""
         self.mono_auto_switch = False
@@ -2510,7 +2484,6 @@ class OverlayApp:
 
         self._sync_windows(self.app_x, self.app_y)
 
-        self.pending_fight_queue = []
         self.pending_fight_start = False
         self.pending_clickthrough_toggle = False
         self.pending_config_save = False
@@ -2522,12 +2495,9 @@ class OverlayApp:
             whitelist_getter=lambda: self.included_chars,
             on_class_discovered=self._request_config_save
         )
-        self.state.on_fight_end_callback = self._trigger_level_prompt
+        self.state.on_fight_end_callback = self._on_fight_end
         self.state.on_fight_start_callback = self._trigger_fight_start
 
-        self._history_lock = threading.Lock()
-        self.combat_history = defaultdict(list)
-        self._load_history_db()
         try:
             self.combat_store = CombatHistoryStore(os.path.join(BASE_DIR, HISTORY_DB_FILENAME))
         except Exception:
@@ -2538,7 +2508,6 @@ class OverlayApp:
         self._last_display_order = None
         self._last_saved_config_json = None
         self._topmost_tick = 0
-        self._prev_dialog_open = False
         self.clickthrough = False
 
         self.view_last_fight = False
@@ -2688,10 +2657,6 @@ class OverlayApp:
         for cname, breed in class_map.items():
             if cname not in summons and breed in CLASS_MAP and ai_map.get(cname) is False:
                 known.add(cname)
-        with self._history_lock:
-            for recs in self.combat_history.values():
-                for r in recs:
-                    known.update(r.get("damage", {}).keys())
         if self.mono_target_char:
             known.add(self.mono_target_char)
 
@@ -2884,176 +2849,7 @@ class OverlayApp:
             self._last_state_hash = None
             self._last_fast_ui_key = None
 
-    # ============================== HISTÓRICO E AGREGAÇÃO EXCEL (MÁX 30 LUTAS) ==============================
-
-    def _normalize_level_key(self, raw_lvl: str) -> str:
-        cleaned = LEVEL_PREFIX_RE.sub("", str(raw_lvl).strip())
-        cleaned = LEVEL_INVALID_CHARS_RE.sub("-", cleaned).strip()
-        return cleaned or "Geral"
-
-    def _parse_timestamp_sort_key(self, ts_str: str):
-        try:
-            return (0, time.mktime(time.strptime(str(ts_str).strip(), "%d/%m/%Y %H:%M:%S")))
-        except Exception:
-            return (1, str(ts_str))
-
-    def _trim_level_history(self, norm_lvl: str):
-        if len(self.combat_history[norm_lvl]) > MAX_FIGHTS_PER_LEVEL:
-            self.combat_history[norm_lvl] = self.combat_history[norm_lvl][-MAX_FIGHTS_PER_LEVEL:]
-
-    def _add_or_merge_fight_record(self, lvl_key: str, timestamp_str: str, damage_dict: dict, trim: bool = True, allow_zero: bool = None):
-        if not timestamp_str or not isinstance(damage_dict, dict):
-            return False
-        clean_dmg = {}
-        for k, v in damage_dict.items():
-            try:
-                val = int(float(v))
-                if val >= 0:
-                    clean_dmg[str(k).strip()] = val
-            except (ValueError, TypeError):
-                pass
-        if allow_zero is None:
-            allow_zero = bool(getattr(self, "excel_manual_mode", False))
-        if not clean_dmg or (not allow_zero and max(clean_dmg.values(), default=0) == 0):
-            return False
-
-        norm_lvl = self._normalize_level_key(lvl_key)
-        ts_clean = str(timestamp_str).strip()
-        for existing in self.combat_history[norm_lvl]:
-            if existing.get("timestamp") == ts_clean:
-                changed = False
-                for ch, val in clean_dmg.items():
-                    if ch not in existing["damage"] or val > existing["damage"].get(ch, 0):
-                        existing["damage"][ch] = val
-                        changed = True
-                return changed
-
-        self.combat_history[norm_lvl].append({
-            "timestamp": ts_clean,
-            "damage": clean_dmg
-        })
-        self.combat_history[norm_lvl].sort(key=lambda r: self._parse_timestamp_sort_key(r.get("timestamp", "")))
-        if trim:
-            self._trim_level_history(norm_lvl)
-        return True
-
-    def _merge_existing_excel(self, filepath: str = None) -> bool:
-        if not HAS_OPENPYXL:
-            return False
-        target_xlsx = filepath or os.path.join(BASE_DIR, EXCEL_FILENAME)
-        if not os.path.exists(target_xlsx):
-            return False
-
-        before_snapshot = {
-            k: [(r["timestamp"], dict(r["damage"])) for r in v]
-            for k, v in self.combat_history.items()
-        }
-
-        wb_old = None
-        try:
-            wb_old = openpyxl.load_workbook(target_xlsx, data_only=True)
-            for sheetname in wb_old.sheetnames:
-                if not sheetname.lower().startswith(("nível", "nivel")):
-                    continue
-                lvl_key = self._normalize_level_key(sheetname)
-                ws_old = wb_old[sheetname]
-                if ws_old.max_row < 2:
-                    continue
-
-                header_row = [cell.value for cell in ws_old[1]]
-                if not header_row:
-                    continue
-
-                first_col_txt = str(header_row[0] or "").strip()
-                if first_col_txt == "# Luta":
-                    ts_col_idx = 1
-                elif first_col_txt in ("Data/Hora", "Data / Hora"):
-                    ts_col_idx = 0
-                else:
-                    continue
-
-                char_cols = []
-                for col_idx in range(ts_col_idx + 1, len(header_row)):
-                    h_val = header_row[col_idx]
-                    if h_val is None:
-                        break
-                    h_str = str(h_val).strip()
-                    if not h_str or h_str == "Total da Equipe" or h_str.startswith(("📊", "🏆", "★")):
-                        break
-                    char_cols.append((col_idx, h_str))
-
-                if not char_cols:
-                    continue
-
-                for row_vals in ws_old.iter_rows(min_row=2, values_only=True):
-                    if not row_vals or len(row_vals) <= ts_col_idx or row_vals[ts_col_idx] is None:
-                        continue
-                    ts_str = str(row_vals[ts_col_idx]).strip()
-                    if not ts_str or ts_str.upper().startswith(("MÉDIA", "MEDIA", "RECORDE", "TOTAL")):
-                        continue
-                    dmg_dict = {}
-                    for col_idx, char_name in char_cols:
-                        if col_idx < len(row_vals) and row_vals[col_idx] is not None:
-                            try:
-                                dmg_dict[char_name] = int(float(row_vals[col_idx]))
-                            except (ValueError, TypeError):
-                                pass
-                    self._add_or_merge_fight_record(lvl_key, ts_str, dmg_dict, trim=False)
-        except Exception:
-            pass
-        finally:
-            if wb_old is not None:
-                try: wb_old.close()
-                except Exception: pass
-
-        for lvl_k in list(self.combat_history.keys()):
-            self.combat_history[lvl_k].sort(key=lambda r: self._parse_timestamp_sort_key(r.get("timestamp", "")))
-            self._trim_level_history(lvl_k)
-
-        after_snapshot = {
-            k: [(r["timestamp"], dict(r["damage"])) for r in v]
-            for k, v in self.combat_history.items()
-        }
-        return after_snapshot != before_snapshot
-
-    def _load_history_db(self):
-        with self._history_lock:
-            db_path = os.path.join(BASE_DIR, HISTORY_FILENAME)
-            try:
-                with open(db_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    for lvl, records in data.items():
-                        if isinstance(records, list):
-                            for rec in records:
-                                if isinstance(rec, dict):
-                                    self._add_or_merge_fight_record(lvl, rec.get("timestamp", ""), rec.get("damage", {}), trim=False, allow_zero=True)
-            except Exception:
-                pass
-
-            for lvl_k in list(self.combat_history.keys()):
-                self.combat_history[lvl_k].sort(key=lambda r: self._parse_timestamp_sort_key(r.get("timestamp", "")))
-                self._trim_level_history(lvl_k)
-
-            if self._merge_existing_excel():
-                self._save_history_db_unlocked()
-
-    def _save_history_db_unlocked(self):
-        db_path = os.path.join(BASE_DIR, HISTORY_FILENAME)
-        temp_path = os.path.join(BASE_DIR, f"~temp_{HISTORY_FILENAME}")
-        try:
-            for lvl_k in list(self.combat_history.keys()):
-                self._trim_level_history(lvl_k)
-            with open(temp_path, "w", encoding="utf-8") as f:
-                json.dump(self.combat_history, f, ensure_ascii=False, indent=2)
-            os.replace(temp_path, db_path)
-        except Exception:
-            if os.path.exists(temp_path):
-                try: os.remove(temp_path)
-                except Exception: pass
-
-    def _save_history_db(self):
-        with self._history_lock:
-            self._save_history_db_unlocked()
+    # ============================== HISTÓRICO SQLITE E DASHBOARD ==============================
 
     def _persist_combat_to_db(self, end_snap):
         store = getattr(self, "combat_store", None)
@@ -3090,635 +2886,9 @@ class OverlayApp:
         db_path = os.path.join(BASE_DIR, HISTORY_DB_FILENAME)
         self._dashboard_proc = launch_dashboard_subprocess(BASE_DIR, db_path, self._config_path())
 
-    def _trigger_level_prompt(self, end_snap):
+    def _on_fight_end(self, end_snap):
         if getattr(self, "combat_store", None) is not None:
             threading.Thread(target=self._persist_combat_to_db, args=(end_snap,), daemon=True).start()
-        if not getattr(self, "excel_enabled", True):
-            return
-        self.pending_fight_queue.append(end_snap)
-
-    def _force_window_focus(self, dialog, entry):
-        if not dialog or not dialog.winfo_exists():
-            return
-        try:
-            dialog.attributes("-topmost", True)
-            dialog.lift()
-            if sys.platform == "win32":
-                user32 = ctypes.windll.user32
-                kernel32 = ctypes.windll.kernel32
-                user32.GetForegroundWindow.argtypes = []
-                user32.GetForegroundWindow.restype = ctypes.c_void_p
-                user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-                user32.GetWindowThreadProcessId.restype = ctypes.c_uint32
-                kernel32.GetCurrentThreadId.argtypes = []
-                kernel32.GetCurrentThreadId.restype = ctypes.c_uint32
-                user32.AttachThreadInput.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int]
-                user32.AttachThreadInput.restype = ctypes.c_int
-                user32.keybd_event.argtypes = [ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_uint32, ctypes.c_size_t]
-                user32.keybd_event.restype = None
-                user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
-                user32.ShowWindow.restype = ctypes.c_int
-                user32.BringWindowToTop.argtypes = [ctypes.c_void_p]
-                user32.BringWindowToTop.restype = ctypes.c_int
-                user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
-                user32.SetForegroundWindow.restype = ctypes.c_int
-                user32.SetActiveWindow.argtypes = [ctypes.c_void_p]
-                user32.SetActiveWindow.restype = ctypes.c_void_p
-                hwnd = self._get_top_hwnd(dialog)
-                if hwnd:
-                    fg_hwnd = user32.GetForegroundWindow()
-                    fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
-                    cur_tid = kernel32.GetCurrentThreadId()
-                    attached = False
-                    if fg_tid and fg_tid != cur_tid:
-                        attached = bool(user32.AttachThreadInput(fg_tid, cur_tid, True))
-                    try:
-                        user32.keybd_event(0xFF, 0, 0, 0)
-                        user32.keybd_event(0xFF, 0, 2, 0)
-                        user32.ShowWindow(hwnd, 5)
-                        user32.BringWindowToTop(hwnd)
-                        user32.SetForegroundWindow(hwnd)
-                        user32.SetActiveWindow(hwnd)
-                    finally:
-                        if attached:
-                            user32.AttachThreadInput(fg_tid, cur_tid, False)
-            dialog.focus_force()
-            entry.focus_force()
-            entry.focus_set()
-            entry.icursor(tk.END)
-            if entry.get():
-                entry.select_range(0, tk.END)
-        except Exception:
-            pass
-
-    def _select_excel_combat_chars(self, combat_totals: dict) -> dict:
-        if not combat_totals:
-            return {}
-
-        if getattr(self, "excel_manual_mode", False):
-            manual_set = getattr(self, "excel_manual_chars", set())
-            return {
-                c: max(0, int(v))
-                for c, v in combat_totals.items()
-                if c in manual_set
-            }
-
-        clean_totals = {c: max(0, int(v)) for c, v in combat_totals.items()}
-        combat_total_dmg = sum(clean_totals.values())
-        if combat_total_dmg <= 0:
-            return {}
-
-        # Calcula o dano médio e a participação de cada combatente neste combate antes de salvar
-        _combat_avg_dmg = combat_total_dmg / len(clean_totals)
-        dps_chars = {
-            c: v for c, v in clean_totals.items()
-            if v > 0 and (v / combat_total_dmg) >= EXCEL_MIN_DAMAGE_SHARE
-        }
-        if not dps_chars:
-            top_char = max(clean_totals, key=lambda c: clean_totals[c])
-            if clean_totals[top_char] > 0:
-                dps_chars = {top_char: clean_totals[top_char]}
-        return dps_chars
-
-    def _show_level_dialog(self, end_snap):
-        if not end_snap or not getattr(self, "excel_enabled", True):
-            return
-        source = end_snap.get("damage", {})
-        active_roster = self._get_active_roster(end_snap)
-
-        totals = {char: sum(source.get(char, {}).values()) for char in active_roster}
-        if not totals or max(totals.values(), default=0) == 0:
-            return
-
-        excel_totals = self._select_excel_combat_chars(totals)
-        if not excel_totals:
-            return
-
-        if self.level_dialog_window and self.level_dialog_window.winfo_exists():
-            try: self.level_dialog_window.destroy()
-            except Exception: pass
-
-        dialog = tk.Toplevel(self.root)
-        dialog.withdraw()
-        self.level_dialog_window = dialog
-        dialog.title("Gravar Combate")
-        dialog.config(bg=COLOR_BODY)
-        dialog.attributes("-topmost", True)
-
-        if self.display_mode == "monoconta" and self.mono_overlay is not None:
-            scr_w = self.root.winfo_screenwidth()
-            dialog_x = max(10, min(self.mono_overlay.pos_x + 30, scr_w - 265))
-            dialog_y = max(10, self.mono_overlay.pos_y + 60)
-        else:
-            dialog_x = self.app_x + (APP_WIDTH // 2) - 125
-            offset_y = (DETAILS_HEIGHT + 15) if self.show_details else 10
-            dialog_y = self.app_y + APP_HEIGHT + offset_y
-        dialog.geometry(f"250x120+{dialog_x}+{dialog_y}")
-
-        icon_path = self._resource_path("icone.ico")
-        if os.path.exists(icon_path):
-            try: dialog.iconbitmap(icon_path)
-            except Exception: pass
-
-        tk.Label(dialog, text="Combate encerrado!\nQual a faixa de nível da luta? (ex: 140)", bg=COLOR_BODY, fg="#fff", font=("Segoe UI", 9)).pack(pady=10)
-
-        entry = tk.Entry(dialog, bg="#2a2a35", fg="#fff", insertbackground="#fff", justify="center", font=("Segoe UI", 10, "bold"))
-        entry.pack(pady=5)
-        if self.last_entered_level:
-            entry.insert(0, self.last_entered_level)
-            entry.select_range(0, tk.END)
-
-        action_done = {"flag": False}
-
-        def save(event=None):
-            if action_done["flag"]:
-                return "break"
-            action_done["flag"] = True
-            raw_lvl = entry.get().strip()
-            try:
-                dialog.destroy()
-            except Exception:
-                pass
-            if raw_lvl:
-                norm_lvl = self._normalize_level_key(raw_lvl)
-                self.last_entered_level = norm_lvl
-                self._save_config()
-                ts_now = time.strftime("%d/%m/%Y %H:%M:%S")
-                with self._history_lock:
-                    self._add_or_merge_fight_record(norm_lvl, ts_now, excel_totals, trim=True)
-                    self._save_history_db_unlocked()
-                threading.Thread(target=self._export_excel, kwargs={"silent": True}, daemon=True).start()
-            return "break"
-
-        def skip(event=None):
-            if action_done["flag"]:
-                return "break"
-            action_done["flag"] = True
-            try:
-                dialog.destroy()
-            except Exception:
-                pass
-            return "break"
-
-        btn_frame = tk.Frame(dialog, bg=COLOR_BODY)
-        btn_frame.pack()
-        tk.Button(btn_frame, text="Salvar", command=save, bg="#4caf7d", fg="#fff", bd=0, width=10).pack(side="left", padx=5)
-        tk.Button(btn_frame, text="Ignorar", command=skip, bg="#e05c5c", fg="#fff", bd=0, width=10).pack(side="left", padx=5)
-
-        entry.bind("<Return>", save)
-        entry.bind("<KP_Enter>", save)
-        entry.bind("<Escape>", skip)
-        dialog.bind("<Return>", save)
-        dialog.bind("<KP_Enter>", save)
-        dialog.bind("<Escape>", skip)
-
-        dialog.update_idletasks()
-        self._set_taskbar_visibility(dialog, show=False)
-        dialog.deiconify()
-        dialog.update_idletasks()
-        self._set_taskbar_visibility(dialog, show=False)
-        self._force_window_focus(dialog, entry)
-        dialog.after(60, lambda: self._force_window_focus(dialog, entry))
-        dialog.after(180, lambda: self._force_window_focus(dialog, entry))
-
-    # ============================== EXPORTAÇÃO EXCEL (SIMÉTRICA E CALIBRADA) ==============================
-
-    def _make_txpr_xml(self, size_pt: int, bold: bool = True, color_hex: str = "181920"):
-        sz = int(size_pt * 100)
-        b_val = "1" if bold else "0"
-        return fromstring(
-            f'<c:txPr xmlns:c="{C_NS}" xmlns:a="{A_NS}">'
-            f'<a:bodyPr/><a:lstStyle/>'
-            f'<a:p><a:pPr>'
-            f'<a:defRPr sz="{sz}" b="{b_val}">'
-            f'<a:solidFill><a:srgbClr val="{color_hex}"/></a:solidFill>'
-            f'<a:latin typeface="Segoe UI"/>'
-            f'<a:ea typeface="Segoe UI"/>'
-            f'<a:cs typeface="Segoe UI"/>'
-            f'</a:defRPr>'
-            f'</a:pPr><a:endParaRPr lang="pt-BR" sz="{sz}" b="{b_val}"/></a:p>'
-            f'</c:txPr>'
-        )
-
-    def _make_rich_title_xml(self, text_str: str, size_pt: int, bold: bool = True, color_hex: str = "181920"):
-        sz = int(size_pt * 100)
-        b_val = "1" if bold else "0"
-        safe_txt = (
-            str(text_str)
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-        )
-        return fromstring(
-            f'<c:title xmlns:c="{C_NS}" xmlns:a="{A_NS}">'
-            f'<c:tx><c:rich>'
-            f'<a:bodyPr/><a:lstStyle/>'
-            f'<a:p>'
-            f'<a:pPr><a:defRPr sz="{sz}" b="{b_val}">'
-            f'<a:solidFill><a:srgbClr val="{color_hex}"/></a:solidFill>'
-            f'<a:latin typeface="Segoe UI"/>'
-            f'<a:ea typeface="Segoe UI"/>'
-            f'<a:cs typeface="Segoe UI"/>'
-            f'</a:defRPr></a:pPr>'
-            f'<a:r>'
-            f'<a:rPr lang="pt-BR" sz="{sz}" b="{b_val}">'
-            f'<a:solidFill><a:srgbClr val="{color_hex}"/></a:solidFill>'
-            f'<a:latin typeface="Segoe UI"/>'
-            f'<a:ea typeface="Segoe UI"/>'
-            f'<a:cs typeface="Segoe UI"/>'
-            f'</a:rPr>'
-            f'<a:t>{safe_txt}</a:t>'
-            f'</a:r>'
-            f'<a:endParaRPr lang="pt-BR" sz="{sz}" b="{b_val}"/>'
-            f'</a:p>'
-            f'</c:rich></c:tx>'
-            f'<c:layout/><c:overlay val="0"/>'
-            f'</c:title>'
-        )
-
-    def _replace_title_xml(self, parent_el, text_str: str, size_pt: int, bold: bool = True, color_hex: str = "181920"):
-        if parent_el is None:
-            return
-        new_title = self._make_rich_title_xml(text_str, size_pt, bold=bold, color_hex=color_hex)
-        old_title = parent_el.find(f"{{{C_NS}}}title")
-        if old_title is not None:
-            idx = list(parent_el).index(old_title)
-            parent_el.remove(old_title)
-            parent_el.insert(idx, new_title)
-        else:
-            parent_el.insert(0, new_title)
-
-    def _inject_chart_font_xml(self, chart, num_series: int, main_title: str, x_title: str, y_title: str):
-        chart.style = None
-        orig_to_tree = chart.to_tree
-
-        def custom_to_tree(tagname=None, idx=None, namespace=None):
-            tree = orig_to_tree(tagname=tagname, idx=idx, namespace=namespace)
-            self._replace_title_xml(tree, main_title, 15, bold=True, color_hex="181920")
-
-            plot_area = tree.find(f"{{{C_NS}}}plotArea")
-            if plot_area is not None:
-                for ax in plot_area.findall(f"{{{C_NS}}}catAx"):
-                    self._replace_title_xml(ax, x_title, 13, bold=True, color_hex="181920")
-                    old_txpr = ax.find(f"{{{C_NS}}}txPr")
-                    if old_txpr is not None:
-                        ax.remove(old_txpr)
-                    cross_el = ax.find(f"{{{C_NS}}}crossAx")
-                    if cross_el is not None:
-                        c_idx = list(ax).index(cross_el)
-                        ax.insert(c_idx, self._make_txpr_xml(12, bold=True, color_hex="212529"))
-                    else:
-                        ax.append(self._make_txpr_xml(12, bold=True, color_hex="212529"))
-
-                for ax in plot_area.findall(f"{{{C_NS}}}valAx"):
-                    self._replace_title_xml(ax, y_title, 13, bold=True, color_hex="181920")
-                    old_txpr = ax.find(f"{{{C_NS}}}txPr")
-                    if old_txpr is not None:
-                        ax.remove(old_txpr)
-                    cross_el = ax.find(f"{{{C_NS}}}crossAx")
-                    if cross_el is not None:
-                        c_idx = list(ax).index(cross_el)
-                        ax.insert(c_idx, self._make_txpr_xml(12, bold=True, color_hex="212529"))
-                    else:
-                        ax.append(self._make_txpr_xml(12, bold=True, color_hex="212529"))
-
-            old_leg = tree.find(f"{{{C_NS}}}legend")
-            if old_leg is not None:
-                leg_idx = list(tree).index(old_leg)
-                tree.remove(old_leg)
-                new_leg = fromstring(f'<c:legend xmlns:c="{C_NS}"><c:legendPos val="t"/></c:legend>')
-                for s_idx in range(num_series):
-                    le = fromstring(f'<c:legendEntry xmlns:c="{C_NS}"><c:idx val="{s_idx}"/></c:legendEntry>')
-                    le.append(self._make_txpr_xml(14, bold=True, color_hex="181920"))
-                    new_leg.append(le)
-                new_leg.append(fromstring(f'<c:layout xmlns:c="{C_NS}"/>'))
-                new_leg.append(fromstring(f'<c:overlay xmlns:c="{C_NS}" val="0"/>'))
-                new_leg.append(self._make_txpr_xml(14, bold=True, color_hex="181920"))
-                tree.insert(leg_idx, new_leg)
-            return tree
-
-        chart.to_tree = custom_to_tree
-
-    def _set_col_width(self, ws, col_letter: str, width_val: float):
-        ws.column_dimensions[col_letter].width = float(width_val)
-
-    def _export_excel(self, silent: bool = True):
-        if not HAS_OPENPYXL or not getattr(self, "excel_enabled", True):
-            return
-
-        try:
-            filepath = os.path.join(BASE_DIR, EXCEL_FILENAME)
-            temp_filepath = os.path.join(BASE_DIR, f"~temp_{EXCEL_FILENAME}")
-
-            with self._history_lock:
-                if not self.combat_history and os.path.exists(filepath):
-                    if self._merge_existing_excel(filepath):
-                        self._save_history_db_unlocked()
-                history_snapshot = {
-                    lvl: [
-                        {"timestamp": r["timestamp"], "damage": dict(r["damage"])}
-                        for r in recs[-MAX_FIGHTS_PER_LEVEL:]
-                    ]
-                    for lvl, recs in self.combat_history.items() if recs
-                }
-
-            if not history_snapshot:
-                return
-
-            wb = openpyxl.Workbook()
-            default_sheet = wb.active
-
-            dark_header_fill = PatternFill(start_color="181920", end_color="181920", fill_type="solid")
-            sub_header_fill = PatternFill(start_color="252733", end_color="252733", fill_type="solid")
-            zebra_even_fill = PatternFill(start_color="F3F5F9", end_color="F3F5F9", fill_type="solid")
-            zebra_odd_fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
-            mvp_fill = PatternFill(start_color="FFF4CC", end_color="FFF4CC", fill_type="solid")
-            record_fill = PatternFill(start_color="DDF3E4", end_color="DDF3E4", fill_type="solid")
-            summary_even_fill = PatternFill(start_color="F8F9FC", end_color="F8F9FC", fill_type="solid")
-
-            title_font = CellFont(name="Segoe UI", size=14, bold=True, color="E8C95A")
-            white_header_font = CellFont(name="Segoe UI", size=14, bold=True, color="FFFFFF")
-            sub_header_font = CellFont(name="Segoe UI", size=13, bold=True, color="FFFFFF")
-            idx_font = CellFont(name="Segoe UI", size=13, bold=True, color="495057")
-            date_font = CellFont(name="Segoe UI", size=13, bold=True, color="212529")
-            num_font = CellFont(name="Segoe UI", size=14, bold=True, color="212529")
-            mvp_font = CellFont(name="Segoe UI", size=14, bold=True, color="856404")
-            record_font = CellFont(name="Segoe UI", size=14, bold=True, color="155724")
-            total_font = CellFont(name="Segoe UI", size=14, bold=True, color="1A1A2E")
-
-            center_align = Alignment(horizontal="center", vertical="center", shrink_to_fit=False)
-
-            thin_side = Side(border_style="thin", color="DCE1E7")
-            header_bottom_side = Side(border_style="medium", color="E8C95A")
-            cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
-            header_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=header_bottom_side)
-
-            char_fills = [
-                PatternFill(start_color=c, end_color=c, fill_type="solid")
-                for c in EXCEL_CHAR_PALETTE
-            ]
-
-            def sort_level_key(val):
-                nums = LEVEL_NUM_RE.findall(str(val))
-                return (int(nums[0]) if nums else 999999, str(val))
-
-            sheets_created = 0
-            for lvl in sorted(history_snapshot.keys(), key=sort_level_key):
-                fights = history_snapshot[lvl][-MAX_FIGHTS_PER_LEVEL:]
-                if not fights:
-                    continue
-
-                raw_chars = set()
-                for f in fights:
-                    raw_chars.update(f["damage"].keys())
-
-                if getattr(self, "excel_manual_mode", False):
-                    manual_set = getattr(self, "excel_manual_chars", set())
-                    all_chars = sorted([c for c in raw_chars if c in manual_set])
-                    if not all_chars:
-                        continue
-                else:
-                    char_combat_shares = defaultdict(list)
-                    char_total_dmg = defaultdict(int)
-                    for f in fights:
-                        f_dmg = {c: max(0, int(v)) for c, v in f["damage"].items()}
-                        f_total = sum(f_dmg.values())
-                        if f_total > 0:
-                            for c, v in f_dmg.items():
-                                char_total_dmg[c] += v
-                                char_combat_shares[c].append(v / f_total)
-
-                    if sum(char_total_dmg.values()) <= 0:
-                        continue
-
-                    all_chars = sorted([
-                        c for c in raw_chars
-                        if char_combat_shares[c]
-                        and (sum(char_combat_shares[c]) / len(char_combat_shares[c])) >= EXCEL_MIN_DAMAGE_SHARE
-                    ])
-                    if not all_chars:
-                        all_chars = [max(raw_chars, key=lambda c: char_total_dmg[c])]
-
-                clean_lvl = self._normalize_level_key(lvl)
-                base_title = f"Nível {clean_lvl}"[:31]
-                sheet_title = base_title
-                suffix = 2
-                while sheet_title in wb.sheetnames:
-                    sheet_title = f"{base_title[:28]}_{suffix}"
-                    suffix += 1
-
-                ws = wb.create_sheet(title=sheet_title)
-                ws.views.sheetView[0].showGridLines = False
-                ws.freeze_panes = "A2"
-                sheets_created += 1
-
-                max_per_char = {
-                    c: max([int(f["damage"].get(c, 0)) for f in fights], default=0)
-                    for c in all_chars
-                }
-
-                headers = ["# Luta", "Data / Hora"] + all_chars
-                ws.append(headers)
-                ws.row_dimensions[1].height = 34
-
-                for col_idx in range(1, len(headers) + 1):
-                    c_cell = ws.cell(row=1, column=col_idx)
-                    c_cell.alignment = center_align
-                    c_cell.border = header_border
-                    if col_idx <= 2:
-                        c_cell.fill = dark_header_fill
-                        c_cell.font = title_font
-                    else:
-                        c_cell.fill = char_fills[(col_idx - 3) % len(char_fills)]
-                        c_cell.font = white_header_font
-
-                for fight_num, f in enumerate(fights, start=1):
-                    row_idx = fight_num + 1
-                    ts_val = f.get("timestamp", "")
-                    char_vals = [int(f["damage"].get(c, 0)) for c in all_chars]
-                    fight_top_dmg = max(char_vals, default=0)
-
-                    row_data = [f"#{fight_num:02d}", ts_val] + char_vals
-                    ws.append(row_data)
-                    ws.row_dimensions[row_idx].height = 28
-
-                    base_fill = zebra_even_fill if (row_idx % 2 == 0) else zebra_odd_fill
-                    for col_idx in range(1, len(row_data) + 1):
-                        d_cell = ws.cell(row=row_idx, column=col_idx)
-                        d_cell.border = cell_border
-                        d_cell.alignment = center_align
-                        if col_idx == 1:
-                            d_cell.fill = base_fill
-                            d_cell.font = idx_font
-                        elif col_idx == 2:
-                            d_cell.fill = base_fill
-                            d_cell.font = date_font
-                        else:
-                            c_name = all_chars[col_idx - 3]
-                            val = char_vals[col_idx - 3]
-                            d_cell.number_format = "#,##0"
-                            if val > 0 and val == max_per_char[c_name]:
-                                d_cell.fill = record_fill
-                                d_cell.font = record_font
-                            elif val > 0 and val == fight_top_dmg:
-                                d_cell.fill = mvp_fill
-                                d_cell.font = mvp_font
-                            else:
-                                d_cell.fill = base_fill
-                                d_cell.font = num_font
-
-                summary_start_col = len(headers) + 2
-                summary_end_col = summary_start_col + 4
-
-                ws.merge_cells(
-                    start_row=1, start_column=summary_start_col,
-                    end_row=1, end_column=summary_end_col
-                )
-                title_cell = ws.cell(row=1, column=summary_start_col)
-                title_cell.value = f"★ RESUMO INDIVIDUAL - NÍVEL {clean_lvl} (ÚLTIMAS {len(fights)}/{MAX_FIGHTS_PER_LEVEL} LUTAS)"
-                for col_idx in range(summary_start_col, summary_end_col + 1):
-                    m_cell = ws.cell(row=1, column=col_idx)
-                    m_cell.fill = dark_header_fill
-                    m_cell.font = title_font
-                    m_cell.alignment = center_align
-                    m_cell.border = header_border
-
-                summary_headers = ["Personagem", "Lutas", "Média / Luta", "Recorde (Máx)", "Total Acumulado"]
-                ws.row_dimensions[2].height = max(ws.row_dimensions[2].height or 28, 30)
-                for offset, sh_text in enumerate(summary_headers):
-                    sh_cell = ws.cell(row=2, column=summary_start_col + offset, value=sh_text)
-                    sh_cell.fill = sub_header_fill
-                    sh_cell.font = sub_header_font
-                    sh_cell.alignment = center_align
-                    sh_cell.border = cell_border
-
-                for i_char, c_name in enumerate(all_chars):
-                    c_idx = i_char + 3
-                    ws.row_dimensions[c_idx].height = max(ws.row_dimensions[c_idx].height or 28, 30)
-                    c_all_vals = [int(f["damage"].get(c_name, 0)) for f in fights]
-                    c_active_vals = [v for v in c_all_vals if v > 0]
-                    c_fights_count = len(c_active_vals) if c_active_vals else len(c_all_vals)
-                    c_total = sum(c_all_vals)
-                    c_avg = round(c_total / len(c_active_vals)) if c_active_vals else 0
-                    c_max = max(c_all_vals) if c_all_vals else 0
-
-                    char_fill = char_fills[i_char % len(char_fills)]
-                    row_bg = summary_even_fill if (i_char % 2 == 0) else zebra_odd_fill
-
-                    s_vals = [c_name, c_fights_count, c_avg, c_max, c_total]
-                    for offset, s_val in enumerate(s_vals):
-                        sc = ws.cell(row=c_idx, column=summary_start_col + offset, value=s_val)
-                        sc.border = cell_border
-                        sc.alignment = center_align
-                        if offset == 0:
-                            sc.fill = char_fill
-                            sc.font = white_header_font
-                        elif offset == 3:
-                            sc.fill = record_fill
-                            sc.font = record_font
-                            sc.number_format = "#,##0"
-                        elif offset == 4:
-                            sc.fill = mvp_fill
-                            sc.font = total_font
-                            sc.number_format = "#,##0"
-                        else:
-                            sc.fill = row_bg
-                            sc.font = num_font
-                            sc.number_format = "#,##0"
-
-                leg_row = len(all_chars) + 4
-                ws.row_dimensions[leg_row].height = max(ws.row_dimensions[leg_row].height or 28, 28)
-                ws.merge_cells(start_row=leg_row, start_column=summary_start_col, end_row=leg_row, end_column=summary_end_col)
-                leg_cell = ws.cell(
-                    row=leg_row, column=summary_start_col,
-                    value=f"Legenda:  [★ Dourado = Maior Dano da Luta]   [▲ Verde = Recorde Pessoal]   (Limite: {MAX_FIGHTS_PER_LEVEL} Lutas)"
-                )
-                leg_cell.font = CellFont(name="Segoe UI", size=11, bold=True, color="212529")
-                leg_cell.alignment = center_align
-
-                self._set_col_width(ws, "A", 12)
-                self._set_col_width(ws, "B", 26)
-                max_char_name_len = max([len(str(c)) for c in all_chars], default=16)
-                char_col_w = max(26, int(max_char_name_len * 1.45) + 6)
-
-                for idx in range(3, len(all_chars) + 3):
-                    col_letter = get_column_letter(idx)
-                    c_len = len(str(headers[idx - 1]))
-                    self._set_col_width(ws, col_letter, max(25, int(c_len * 1.45) + 6))
-
-                self._set_col_width(ws, get_column_letter(len(headers) + 1), 3)
-
-                summary_widths = [char_col_w, 12, 19, 20, 23]
-                for offset, width_val in enumerate(summary_widths):
-                    col_letter = get_column_letter(summary_start_col + offset)
-                    self._set_col_width(ws, col_letter, width_val)
-
-                data_ref = Reference(ws, min_col=3, min_row=1, max_row=len(fights) + 1, max_col=2 + len(all_chars))
-                cats_ref = Reference(ws, min_col=1, min_row=2, max_row=len(fights) + 1)
-                chart_anchor_col = get_column_letter(summary_start_col)
-                chart1_start_row = len(all_chars) + 6
-
-                line_title_str = f"Evolução de Dano Individual (Últimas {len(fights)} Lutas) - Nível {clean_lvl}"
-                line_chart = LineChart()
-                line_chart.title = line_title_str
-                line_chart.y_axis.title = "Dano Causado"
-                line_chart.x_axis.title = "Número da Luta (#)"
-                line_chart.add_data(data_ref, titles_from_data=True)
-                line_chart.set_categories(cats_ref)
-                line_chart.width = 24
-                line_chart.height = 12.5
-
-                for idx_s, serie in enumerate(line_chart.series):
-                    cor_hex = EXCEL_CHAR_PALETTE[idx_s % len(EXCEL_CHAR_PALETTE)]
-                    serie.graphicalProperties.line.solidFill = cor_hex
-                    serie.graphicalProperties.line.width = 30000
-                    serie.smooth = True
-                    serie.marker.symbol = "circle"
-                    serie.marker.size = 8
-                    serie.marker.graphicalProperties.solidFill = cor_hex
-                    serie.marker.graphicalProperties.line.solidFill = "FFFFFF"
-
-                self._inject_chart_font_xml(line_chart, len(all_chars), line_title_str, "Número da Luta (#)", "Dano Causado")
-                ws.add_chart(line_chart, f"{chart_anchor_col}{chart1_start_row}")
-
-                bar_title_str = f"Comparativo Direto por Combate - Nível {clean_lvl}"
-                bar_chart = BarChart()
-                bar_chart.type = "col"
-                bar_chart.grouping = "clustered"
-                bar_chart.overlap = -15
-                bar_chart.gapWidth = 130
-                bar_chart.title = bar_title_str
-                bar_chart.y_axis.title = "Dano Causado"
-                bar_chart.x_axis.title = "Número da Luta (#)"
-                bar_chart.add_data(data_ref, titles_from_data=True)
-                bar_chart.set_categories(cats_ref)
-                bar_chart.width = 24
-                bar_chart.height = 12.5
-
-                for idx_s, serie in enumerate(bar_chart.series):
-                    cor_hex = EXCEL_CHAR_PALETTE[idx_s % len(EXCEL_CHAR_PALETTE)]
-                    serie.graphicalProperties.solidFill = cor_hex
-                    serie.graphicalProperties.line.solidFill = cor_hex
-
-                self._inject_chart_font_xml(bar_chart, len(all_chars), bar_title_str, "Número da Luta (#)", "Dano Causado")
-                ws.add_chart(bar_chart, f"{chart_anchor_col}{chart1_start_row + 24}")
-
-            if sheets_created == 0:
-                return
-
-            if default_sheet in wb.worksheets:
-                wb.remove(default_sheet)
-
-            with self._history_lock:
-                try:
-                    wb.save(temp_filepath)
-                    os.replace(temp_filepath, filepath)
-                except PermissionError:
-                    if os.path.exists(temp_filepath):
-                        try: os.remove(temp_filepath)
-                        except Exception: pass
-        except Exception:
-            pass
 
     # ============================== AUTO UPDATER ==============================
 
@@ -3989,9 +3159,6 @@ del "%~f0"
                 data = json.load(f)
             self.included_chars = set(data.get("included_characters", []))
             self.roster = set(data.get("roster", list(self.included_chars)))
-            self.excel_enabled = bool(data.get("excel_enabled", True))
-            self.excel_manual_mode = bool(data.get("excel_manual_mode", False))
-            self.excel_manual_chars = set(data.get("excel_manual_chars", []))
             raw_mode = str(data.get("display_mode", "classic")).strip().lower()
             self.display_mode = "monoconta" if raw_mode == "monoconta" else "classic"
             self.mono_target_char = str(data.get("mono_target_char", "") or "").strip()
@@ -4014,7 +3181,6 @@ del "%~f0"
                 }
             if "log_path" in data: self.log_path_var.set(data["log_path"])
             if "hotkey" in data: self.hotkey_var.set(data["hotkey"])
-            if "last_level" in data: self.last_entered_level = str(data["last_level"])
             self.classic_opacity_percent = max(10, min(100, int(data.get("opacity_percent", 10))))
             self.opacity_var.set(100 if self.display_mode == "monoconta" else self.classic_opacity_percent)
             self.classic_scale_percent = self._clamp_scale_percent(data.get("classic_scale_percent", 100))
@@ -4061,9 +3227,6 @@ del "%~f0"
                 "mono_x": self.mono_x,
                 "mono_y": self.mono_y,
                 "mono_records": dict(sorted(self.mono_records.items())),
-                "excel_enabled": bool(self.excel_enabled),
-                "excel_manual_mode": bool(self.excel_manual_mode),
-                "excel_manual_chars": sorted(self.excel_manual_chars),
                 "opacity_percent": int(self.classic_opacity_percent),
                 "classic_scale_percent": int(self.classic_scale_percent),
                 "mono_scale_percent": int(self.mono_scale_percent),
@@ -4072,7 +3235,6 @@ del "%~f0"
                 "dashboard_ignored_monsters": list(dash_prefs.get("ignored_monsters") or []),
                 "log_path": self.log_path_var.get(),
                 "hotkey": self.hotkey_var.get(),
-                "last_level": self.last_entered_level,
                 "known_classes": known_classes,
                 "known_ai": known_ai
             }, ensure_ascii=False, indent=2)
@@ -4137,12 +3299,6 @@ del "%~f0"
         det_y = self.app_y + ch + 5
         self.details_root.geometry(f"{cw}x{cdh}+{self.app_x}+{det_y}")
         self.details_bg.geometry(f"{cw}x{cdh}+{self.app_x}+{det_y}")
-
-        if hasattr(self, 'level_dialog_window') and self.level_dialog_window and self.level_dialog_window.winfo_exists():
-            dialog_x = self.app_x + (cw // 2) - 125
-            offset_y = (cdh + 15) if self.show_details else 10
-            dialog_y = self.app_y + ch + offset_y
-            self.level_dialog_window.geometry(f"250x120+{dialog_x}+{dialog_y}")
 
     def _toggle_details(self):
         self.show_details = not self.show_details
@@ -4393,46 +3549,27 @@ del "%~f0"
                     self.selected_char = None
                     self._last_state_hash = None
 
-            dialog_open = (
-                self.level_dialog_window is not None
-                and self.level_dialog_window.winfo_exists()
-            )
-            if self.pending_fight_queue and not dialog_open:
-                snap_to_process = self.pending_fight_queue.pop(0)
-                self._show_level_dialog(snap_to_process)
-                dialog_open = (
-                    self.level_dialog_window is not None
-                    and self.level_dialog_window.winfo_exists()
-                )
-
             self._topmost_tick = (self._topmost_tick + 1) % 4
-            dialog_state_changed = (dialog_open != self._prev_dialog_open)
-            self._prev_dialog_open = dialog_open
-
             is_mono_mode = (self.display_mode == "monoconta" and self.mono_overlay is not None)
 
             any_popup_open = bool(getattr(self, "_popup_menu_open", False)) or (
                 self.mono_overlay is not None and self.mono_overlay.is_popup_open()
             )
-            if not self.clickthrough and not self._modal_dialog_open and not any_popup_open and (self._topmost_tick == 0 or dialog_state_changed):
-                if dialog_open:
-                    self.level_dialog_window.attributes("-topmost", True)
-                    self.level_dialog_window.lift()
+            if not self.clickthrough and not self._modal_dialog_open and not any_popup_open and self._topmost_tick == 0:
+                if is_mono_mode:
+                    self.mono_overlay.lift_topmost()
                 else:
-                    if is_mono_mode:
-                        self.mono_overlay.lift_topmost()
-                    else:
-                        self.bg_window.attributes("-topmost", True)
-                        self.root.attributes("-topmost", True)
-                        self.bg_window.lift()
-                        self.root.lift()
-                        if self.show_details:
-                            self.details_bg.attributes("-topmost", True)
-                            self.details_root.attributes("-topmost", True)
-                            self.details_bg.lift()
-                            self.details_root.lift()
+                    self.bg_window.attributes("-topmost", True)
+                    self.root.attributes("-topmost", True)
+                    self.bg_window.lift()
+                    self.root.lift()
+                    if self.show_details:
+                        self.details_bg.attributes("-topmost", True)
+                        self.details_root.attributes("-topmost", True)
+                        self.details_bg.lift()
+                        self.details_root.lift()
 
-                    if hasattr(self, 'settings_window') and self.settings_window and self.settings_window.winfo_exists():
+                if hasattr(self, 'settings_window') and self.settings_window and self.settings_window.winfo_exists():
                         self.settings_window.attributes("-topmost", True)
                         self.settings_window.lift()
 
@@ -4831,7 +3968,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_0")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_1")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

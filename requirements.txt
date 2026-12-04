@@ -4,8 +4,5 @@ Pillow>=10.0.0
 # Fallback de Atalho Global (Click-Through)
 keyboard>=0.13.5
 
-# Exportação de Relatórios e Gráficos Excel (.xlsx)
-openpyxl>=3.1.0
-
 # Ferramenta de Compilação (Opcional, usada no forja.bat e GitHub Actions)
 pyinstaller>=6.0.0

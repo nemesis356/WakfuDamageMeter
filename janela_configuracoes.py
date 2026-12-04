@@ -9,7 +9,6 @@ captura interativa de atalho e os 4 cantos perfeitamente arredondados).
 
 import math
 import os
-import threading
 import tkinter as tk
 from PIL import Image, ImageDraw, ImageTk
 
@@ -970,9 +969,6 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     mono_auto_var = tk.BooleanVar(value=bool(app.mono_auto_switch))
     app._settings_mono_char_var = mono_char_var
 
-    excel_enabled_var = tk.BooleanVar(value=bool(app.excel_enabled))
-    manual_mode_var = tk.BooleanVar(value=bool(app.excel_manual_mode))
-
     # ==================== GEOMETRIA DAS 2 COLUNAS ====================
     pad_x = 26
     mid_x = win_w // 2
@@ -1572,7 +1568,6 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         app._save_config()
         app._last_state_hash = None
         refresh_comp_list()
-        refresh_excel_list()
         refresh_hero_list()
 
     RoundedInput(
@@ -1586,7 +1581,8 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         bg_parent=BG_SHELL, fill=GREEN, hover_fill=GREEN_HOVER
     ).pack(side="left", padx=(8, 0))
 
-    comp_list = CleanScrollList(right_col, width=col_w, height=112)
+    comp_list_h = max(168, win_h - HEADER_H - 360)
+    comp_list = CleanScrollList(right_col, width=col_w, height=comp_list_h)
     comp_list.pack(anchor="w")
 
     def _toggle_companion(n: str, checked: bool):
@@ -1603,7 +1599,6 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         app._save_config()
         app._last_state_hash = None
         refresh_comp_list()
-        refresh_excel_list()
         refresh_hero_list()
 
     def refresh_comp_list():
@@ -1621,169 +1616,27 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
             )
 
     # Divisória horizontal direita
-    tk.Frame(right_col, bg=DIVIDER, height=1).pack(fill="x", pady=(16, 14))
+    tk.Frame(right_col, bg=DIVIDER, height=1).pack(fill="x", pady=(18, 16))
 
-    # ==================== COLUNA DIREITA — SEÇÃO 4: PLANILHA EXCEL ====================
-    tk.Label(right_col, text="Planilha Excel e pós-combate", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x", pady=(0, 10))
-
-    # Toggle 1: Gerar planilha
-    ex1_row = tk.Frame(right_col, bg=BG_SHELL)
-    ex1_row.pack(fill="x", pady=(0, 10))
+    # ==================== COLUNA DIREITA — SEÇÃO 4: DASHBOARD E HISTÓRICO ====================
+    tk.Label(right_col, text="Dashboard e histórico", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x", pady=(0, 6))
     tk.Label(
-        ex1_row, text="Gerar planilha e abrir resumo ao fim do combate",
-        bg=BG_SHELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w"
-    ).pack(side="left")
+        right_col,
+        text="Todos os combates são salvos automaticamente no histórico local (últimas 100 lutas + fixadas), com elementos em %, origem do dano, telemetria por turno, feitiços, alvos e filtros de monstros ignorados.",
+        bg=BG_SHELL, fg=TXT_SEC, font=FONT_SM, anchor="w", justify="left", wraplength=col_w - 6
+    ).pack(fill="x", pady=(0, 14))
 
-    def _on_excel_enabled_toggle():
-        app.excel_enabled = bool(excel_enabled_var.get())
-        if not app.excel_enabled:
-            app.pending_fight_queue.clear()
-            if app.level_dialog_window and app.level_dialog_window.winfo_exists():
-                try:
-                    app.level_dialog_window.destroy()
-                except Exception:
-                    pass
-        _update_excel_mode_ui()
-        app._save_config()
-        refresh_excel_list()
+    def _open_dash_from_settings():
+        fn = getattr(app, "_open_dashboard", None)
+        if callable(fn):
+            fn()
 
-    sw_excel_enabled = ToggleSwitch(ex1_row, excel_enabled_var, command=_on_excel_enabled_toggle)
-    sw_excel_enabled.pack(side="right")
-
-    # Toggle 2: Selecionar manualmente + status dinâmico
-    ex2_row = tk.Frame(right_col, bg=BG_SHELL)
-    ex2_row.pack(fill="x", pady=(0, 10))
-    ex2_txt = tk.Frame(ex2_row, bg=BG_SHELL)
-    ex2_txt.pack(side="left", fill="x", expand=True)
-    ex_manual_title = tk.Label(
-        ex2_txt, text="Selecionar personagens manualmente",
-        bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w"
-    )
-    ex_manual_title.pack(fill="x")
-    excel_status_lbl = tk.Label(ex2_txt, text="", bg=BG_SHELL, fg=GREEN_TXT, font=FONT_SM, anchor="w")
-    excel_status_lbl.pack(fill="x")
-
-    def _on_manual_mode_toggle():
-        app.excel_manual_mode = bool(manual_mode_var.get())
-        _update_excel_mode_ui()
-        app._save_config()
-        refresh_excel_list()
-        if app.excel_enabled:
-            threading.Thread(target=app._export_excel, kwargs={"silent": True}, daemon=True).start()
-
-    sw_excel_manual = ToggleSwitch(ex2_row, manual_mode_var, command=_on_manual_mode_toggle)
-    sw_excel_manual.pack(side="right", pady=2)
-
-    # Input adicionar ao Excel
-    ex_add_row = tk.Frame(right_col, bg=BG_SHELL)
-    ex_add_row.pack(fill="x", pady=(0, 8))
-    new_excel_char_var = tk.StringVar()
-
-    def _add_excel_char():
-        if not app.excel_enabled:
-            return
-        name = new_excel_char_var.get().strip()
-        if not name:
-            return
-        app.excel_manual_chars.add(name)
-        if not manual_mode_var.get():
-            manual_mode_var.set(True)
-            app.excel_manual_mode = True
-            _update_excel_mode_ui()
-        new_excel_char_var.set("")
-        app._save_config()
-        refresh_excel_list()
-        threading.Thread(target=app._export_excel, kwargs={"silent": True}, daemon=True).start()
-
-    excel_input = RoundedInput(
-        ex_add_row, new_excel_char_var, width=col_w - 92, height=32,
-        placeholder="Adicionar personagem ao Excel...", on_return=_add_excel_char
-    )
-    excel_input.pack(side="left")
-
-    excel_add_btn = RoundedButton(
-        ex_add_row, text="Adicionar", command=_add_excel_char,
-        width=84, height=32, radius=8,
-        bg_parent=BG_SHELL, fill=GREEN, hover_fill=GREEN_HOVER
-    )
-    excel_add_btn.pack(side="left", padx=(8, 0))
-
-    ex_list_h = max(110, win_h - HEADER_H - 420)
-    excel_list = CleanScrollList(right_col, width=col_w, height=ex_list_h)
-    excel_list.pack(anchor="w")
-
-    def _get_known_excel_candidates():
-        snap = app.state.snapshot()
-        summons = set(snap.get("summon_owner", {}).keys()) | set(special_summon_names)
-        ai_map = snap.get("is_ai_controlled", {})
-        c_map = snap.get("character_class", {})
-        candidates = set(app.roster) | set(app.included_chars) | set(app.excel_manual_chars)
-        for name, breed in c_map.items():
-            if name not in summons and breed in class_map and ai_map.get(name) is False:
-                candidates.add(name)
-        with app._history_lock:
-            for recs in app.combat_history.values():
-                for r in recs:
-                    candidates.update(r.get("damage", {}).keys())
-        return sorted(candidates)
-
-    def _toggle_excel_char(n: str, checked: bool):
-        if not app.excel_enabled:
-            return
-        if checked:
-            app.excel_manual_chars.add(n)
-            if not manual_mode_var.get():
-                manual_mode_var.set(True)
-                app.excel_manual_mode = True
-                _update_excel_mode_ui()
-        else:
-            app.excel_manual_chars.discard(n)
-        app._save_config()
-        refresh_excel_list()
-        threading.Thread(target=app._export_excel, kwargs={"silent": True}, daemon=True).start()
-
-    def _remove_excel_char(n: str):
-        if not app.excel_enabled:
-            return
-        app.excel_manual_chars.discard(n)
-        app._save_config()
-        refresh_excel_list()
-        threading.Thread(target=app._export_excel, kwargs={"silent": True}, daemon=True).start()
-
-    def _update_excel_mode_ui():
-        is_enabled = bool(excel_enabled_var.get())
-        sw_excel_enabled.sync()
-        sw_excel_manual.set_enabled(is_enabled)
-        sw_excel_manual.sync()
-        ex_manual_title.config(fg=TXT_SEC if is_enabled else TXT_DISABLED)
-        excel_input.set_enabled(is_enabled)
-        excel_add_btn.set_enabled(is_enabled)
-
-        if not is_enabled:
-            excel_status_lbl.config(text="Desativado: nenhuma janela ou planilha será gerada.", fg=CORAL)
-        elif manual_mode_var.get():
-            excel_status_lbl.config(text="Modo manual ativo: salva exclusivamente os marcados abaixo.", fg=GOLD)
-        else:
-            excel_status_lbl.config(text="Modo automático ativo: registra os causadores de dano da luta.", fg=GREEN_TXT)
-
-    def refresh_excel_list():
-        excel_list.clear()
-        candidates = _get_known_excel_candidates()
-        is_enabled = bool(excel_enabled_var.get())
-        is_manual = bool(manual_mode_var.get())
-        if not candidates:
-            excel_list.add_empty("Nenhum personagem detectado ainda. Adicione acima.")
-            return
-        for cname in candidates:
-            rem = _remove_excel_char if (cname in app.excel_manual_chars and cname not in app.roster) else None
-            excel_list.add_row(
-                cname,
-                checked=(cname in app.excel_manual_chars),
-                on_toggle=_toggle_excel_char,
-                on_remove=rem,
-                enabled=is_enabled,
-                dimmed=(not is_manual),
-            )
+    RoundedButton(
+        right_col, text="Abrir Dashboard", command=_open_dash_from_settings,
+        width=168, height=34, radius=8,
+        bg_parent=BG_SHELL, fill="#242014", hover_fill="#332c19",
+        outline=GOLD, hover_outline=GOLD_LIGHT, fg=GOLD_LIGHT
+    ).pack(anchor="w")
 
     # ==================== SINCRONIZAÇÃO DE MODO / HERÓIS / OPACIDADE ====================
     def _update_mono_char_ui():
@@ -1861,8 +1714,6 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     # ==================== RENDER INICIAL E EXIBIÇÃO SEM BARRA DE TAREFAS ====================
     _update_mono_char_ui()
     refresh_comp_list()
-    _update_excel_mode_ui()
-    refresh_excel_list()
 
     tw.update_idletasks()
     app._set_taskbar_visibility(tw, show=False)
