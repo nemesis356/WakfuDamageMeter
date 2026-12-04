@@ -42,7 +42,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install Pillow keyboard openpyxl pyinstaller
+          python -m pip install Pillow keyboard pyinstaller
 
       - name: Executar smoke tests antes do build
         shell: pwsh
@@ -91,7 +91,6 @@ jobs:
             --hidden-import dashboard_combates `
             --hidden-import PIL.ImageFilter `
             --hidden-import PIL.ImageFont `
-            --collect-submodules openpyxl `
             --add-data "icone.ico;." `
             --icon="icone.ico" `
             "Wakfu Damage Meter.py"

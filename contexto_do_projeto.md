@@ -28,8 +28,8 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
    * O app **não aparece na barra de tarefas** (`WS_EX_TOOLWINDOW` em todas as janelas). Vive exclusivamente na área de notificação ao lado do relógio.
    * Duplo clique na bandeja abre Configurações; botão direito oferece *Configurações*, *Alternar Modo (Padrão / Foco)*, *Alternar Click-through* e *Fechar*.
    * Atalho global padrão `ctrl+f12` ativa/desativa click-through (`WS_EX_TRANSPARENT`) em ambos os modos.
-5. **Exportação Excel (`.xlsx`):**
-   * Opcional (ativável/desativável nas Configurações). Ao fim do combate, abre diálogo perguntando a faixa de nível, salva até **30 lutas por nível** em `historico_danos.json` e gera `Wakfu_Historico_De_Danos.xlsx` com abas por nível, resumo individual, filtro automático de 10% de participação (ou seleção manual) e gráficos nativos de Linha e Coluna.
+5. **Dashboard Pós-Combate (`dashboard_combates.py` + `historico_combates.py`):**
+   * Substitui integralmente a antiga geração de planilhas Excel (`openpyxl` removido do projeto). Todos os combates são salvos automaticamente em SQLite (`historico_combates.db`, retendo até 100 lutas não fixadas + fixadas ilimitadas) e analisados sob demanda na Dashboard (`0% RAM` quando fechada).
 6. **Auto-Updater:**
    * Consulta `https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt` ao iniciar. Se houver versão maior, baixa o `.zip` de `download_url`, extrai e executa `atualizador_ninja.bat` para sobrescrever os arquivos e reiniciar `Wakfu Damage Meter.exe`.
 
@@ -39,7 +39,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Excel, Auto-Updater e orquestração do Modo Foco, Configurações e Dashboard `--dashboard`). `APP_VERSION = "2.0.0.0"`. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Auto-Updater e orquestração do Modo Foco, Configurações e Dashboard `--dashboard`). `APP_VERSION = "2.0.0.0"`. |
 | `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager`, `_FontCache`, `VerticalPartyRailOverlay` (aba vertical flutuante de equipe com fundo 0%, entrada deslizante e troca simultânea de ranking) e `MonoAccountOverlay`. **Zero** lógica de leitura de log ou parsing. |
 | `janela_configuracoes.py` | Módulo isolado da janela de Configurações Minimalista Clean (`884×692`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, layout em 2 colunas sem caixas aninhadas, controle segmentado, switches em pílula, sliders dourados adaptativos `75%–150%` passo `5%`, chips de Heróis, listas recuadas com scrollbar discreta e captura interativa de atalho). |
 | `historico_combates.py` | Módulo SQLite nativo (`historico_combates.db`, modo WAL, 0 dependências externas) para histórico rico de combates da Etapa 1 do Dashboard (`v2.0.0.0`): salva apenas aliados + summons/clones sob o dono (até 100 lutas não fixadas + fixadas ilimitadas), calcula porcentagens inteiras por elemento por personagem somando 100% (`element_pcts` / `element_badges`), filtro de Rolha de Poço e monstros ignorados, exclusão em lote, busca, fixar, renomear e exportar/importar JSON. |
@@ -48,11 +48,9 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 | `icones_magias/` | Pasta com **960 PNGs** oficiais (`890` `sp_*.png` + `70` `st_*.png`) + `LEIA-ME.txt`. |
 | `avatares/` | Retratos das 19 classes (e retratos customizados por nome de personagem) usados no Modo Padrão. |
 | `icone.ico` | Ícone do executável, das janelas e da Bandeja do Sistema. |
-| `forja.bat` | Script de build com PyInstaller (`--onedir --windowed`). Limpa versões antigas em `dist/`, compila com `--paths "." --hidden-import modo_monoconta --hidden-import janela_configuracoes --hidden-import PIL.ImageFilter --hidden-import PIL.ImageFont --collect-submodules openpyxl`, copia `avatares/`, `icones_magias/`, `skill_icons.json` e `icone.ico` para `dist\Wakfu Damage Meter\` e gera `dist\Wakfu Damage Meter_v<APP_VERSION>.zip`. |
-| `wakfu_damage_meter_config.json` | Configurações persistidas em runtime (`schema_version: 4`, `display_mode`, `mono_target_char`, `mono_auto_switch`, `mono_hero_chars`, `mono_x/y`, `mono_records`, `included_characters`, `roster`, `excel_*`, `opacity_percent`, `log_path`, `hotkey`, `last_level`, `known_classes`, `known_ai`). |
-| `historico_danos.json` | Banco local das últimas 30 lutas por faixa de nível para geração do Excel. |
-| `Wakfu_Historico_De_Danos.xlsx` | Planilha gerada automaticamente com tabelas e gráficos. |
-| `requirements.txt` | Dependências Python: `Pillow`, `keyboard`, `openpyxl` (e `pyinstaller` para build). |
+| `forja.bat` | Script de build com PyInstaller (`--onedir --windowed`). Limpa versões antigas em `dist/`, compila com `--paths "." --hidden-import modo_monoconta --hidden-import janela_configuracoes --hidden-import historico_combates --hidden-import dashboard_combates --hidden-import PIL.ImageFilter --hidden-import PIL.ImageFont`, copia `avatares/`, `icones_magias/`, `skill_icons.json` e `icone.ico` para `dist\Wakfu Damage Meter\` e gera `dist\Wakfu Damage Meter_v<APP_VERSION>.zip`. |
+| `wakfu_damage_meter_config.json` | Configurações persistidas em runtime (`schema_version: 4`, `display_mode`, `mono_target_char`, `mono_auto_switch`, `mono_hero_chars`, `mono_x/y`, `mono_records`, `included_characters`, `roster`, `opacity_percent`, `classic/mono/rail_scale_percent`, `dashboard_ignore_training_dummy`, `dashboard_ignored_monsters`, `log_path`, `hotkey`, `known_classes`, `known_ai`). |
+| `requirements.txt` | Dependências Python: `Pillow`, `keyboard` (e `pyinstaller` para build; `openpyxl` removido). |
 | `README.md` / `CHANGELOG.md` / `docs/` | Documentação do repositório GitHub (`PRD.md`, `ADRs/`, `GITFLOW_E_DEPLOY.md`). |
 | `.github/workflows/` + `tests/` | CI automático (`ci.yml` + `tests/test_smoke.py`) e Deploy Automático (`release.yml`: compila no Windows, publica GitHub Release e atualiza `wakfu-overlay-updater/versao.txt` via Secret `UPDATER_REPO_TOKEN`). |
 

@@ -45,7 +45,7 @@ if exist "dist\Wakfu Damage Meter" rmdir /S /Q "dist\Wakfu Damage Meter"
 if exist "dist\Wakfu Damage Meter_*.zip" del /Q "dist\Wakfu Damage Meter_*.zip"
 
 echo [1/3] Forjando o aplicativo executavel...
-python -m PyInstaller --noconfirm --clean --onedir --windowed --paths "." --hidden-import modo_monoconta --hidden-import janela_configuracoes --hidden-import historico_combates --hidden-import dashboard_combates --hidden-import PIL.ImageFilter --hidden-import PIL.ImageFont --collect-submodules openpyxl --add-data "icone.ico;." --icon="icone.ico" "Wakfu Damage Meter.py"
+python -m PyInstaller --noconfirm --clean --onedir --windowed --paths "." --hidden-import modo_monoconta --hidden-import janela_configuracoes --hidden-import historico_combates --hidden-import dashboard_combates --hidden-import PIL.ImageFilter --hidden-import PIL.ImageFont --add-data "icone.ico;." --icon="icone.ico" "Wakfu Damage Meter.py"
 if errorlevel 1 (
     echo.
     echo [ERRO] Falha na compilacao do PyInstaller. Verifique as mensagens acima.

@@ -436,9 +436,6 @@ def test_janela_configuracoes():
                 self.log_path_var = tk.StringVar(value="C:\\Logs")
                 self.roster = {"Sombra"}
                 self.included_chars = {"Sombra"}
-                self.excel_enabled = True
-                self.excel_manual_mode = False
-                self.excel_manual_chars = {"HeroA"}
 
             def _get_mono_selectable_chars(self):
                 return (["HeroA", "HeroB"], ["Sombra"])
@@ -467,7 +464,7 @@ def test_janela_configuracoes():
             def _save_config(self):
                 pass
 
-            def _export_excel(self, silent=True):
+            def _open_dashboard(self):
                 pass
 
             def _set_taskbar_visibility(self, _w, show=False):

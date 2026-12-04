@@ -43,7 +43,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install Pillow keyboard openpyxl
+          python -m pip install Pillow keyboard
 
       - name: Executar suíte de smoke tests
         shell: pwsh
