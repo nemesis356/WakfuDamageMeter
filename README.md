@@ -1,9 +1,8 @@
-# Wakfu Damage Meter
+# Wakfu Damage Meter (`v2.0.0.0`)
 
-O **Wakfu Damage Meter** é uma ferramenta de sobreposição (overlay) leve e em tempo real desenvolvida para o MMORPG Wakfu. O aplicativo monitora e contabiliza métricas de combate — incluindo Dano Causado, Dano Recebido, Cura e Armadura — além de gerar relatórios analíticos automatizados em formato Excel.
+O **Wakfu Damage Meter** é um aplicativo de sobreposição (*overlay*) e análise pós-combate leve, desenvolvido para o MMORPG **Wakfu** em Português (PT-BR). Ele acompanha em tempo real **Dano Causado**, **Cura**, **Armadura**, **Dano Sofrido**, **Elementos (%)**, **Origem do Dano** (*Direto, Invocações e Indireto*) e **Críticos**, centralizando todo o histórico e as análises pós-combate na **Dashboard Interativa** em SQLite.
 
-A ferramenta opera de maneira 100% passiva através da leitura dos arquivos de registro de texto (`.log`) gerados localmente pelo próprio cliente do jogo. Não há qualquer tipo de injeção de memória, interceptação de pacotes de rede ou automação de comandos, garantindo total conformidade e segurança para a conta do jogador.
-
+A ferramenta opera de maneira **100% passiva** através da leitura dos arquivos de registro de texto (`.log`) gerados localmente pelo próprio cliente oficial do jogo. Não há qualquer injeção de memória, interceptação de pacotes de rede ou automação de comandos, garantindo total conformidade e segurança para a conta do jogador.
 
 <div align="center">
   <a href="https://buymeacoffee.com/nemesisrafa" target="_blank">
@@ -15,34 +14,67 @@ A ferramenta opera de maneira 100% passiva através da leitura dos arquivos de r
 
 ## Funcionalidades Principais
 
-* **Dois Modos de Exibição (Padrão e Modo Foco):**
-  * **Modo Padrão (Equipe):** Acompanhamento instantâneo de **Dano Causado**, **Cura** realizada e **Armadura** concedida para até 6 aliados simultâneos, com reconhecimento automático das classes, retratos e destaque visual para o MVP da categoria ativa, além do painel expansível **Detalhes** turno a turno.
+### 1. Dashboard Interativa Pós-Combate (`v2.0`)
+Histórico completo salvo localmente em **SQLite** (`historico_combates.db`, retendo automaticamente as últimas **100 lutas** + combates **fixados** indefinidamente). Executa em **processo isolado sob demanda** (`0% RAM` quando fechada), abre como janela limpa intitulada **`Dashboard`** e encerra automaticamente junto com o aplicativo principal.
 
-    <p align="center">
-      <img src="docs/images/modo_padrao.png" alt="Modo Padrão (Equipe) — Wakfu Damage Meter" width="640">
-    </p>
+* **Acesso em 1 clique:** disponível no cabeçalho do **Modo Padrão**, na cápsula de hover (`Dashboard | ⚙ | ✕`) e menu do **Modo Foco**, e no menu da **Bandeja do Sistema**.
+* **Resumo tático e Ranking completo:** exibe *Dano do grupo*, *Cura e armadura*, *Maior golpe*, *Turnos e críticos*, distribuição elemental somando `100%` com destaque no elemento dominante e alternador **`Origem | Elementos`** (alternando as barras em 1 clique entre *Direto / Invocações / Indireto* e as cores dos elementos).
+* **Evolução por turno em Telemetria:** gráfico de **Área + Linha Dourada** comparando a equipe e o personagem selecionado turno a turno (com destaque do turno de pico `T# ★` e alternância **Por turno / Acumulado**), acompanhado do inspetor detalhado de **Feitiços** e **Alvos** com ícones oficiais.
+* **Ícones oficiais de Chefes & Organização:** identifica automaticamente **Chefes de Calabouço** e **Chefes Supremos** com os ícones oficiais do jogo, e oferece busca rápida, filtros (*Todos / Fixadas / PvM / PvP*), switch **`Ignorar Rolha de Poço`**, lista de **`Monstros ignorados`**, renomeação, fixação e exclusão múltipla com confirmação.
 
-  * **Modo Foco (Solo / Heróis):** Overlay independente com transparência real por pixel no Windows e escala responsiva automática (720p a 4K). Exibe o dano acumulado com delta flutuante, resumo **Em 1 alvo · N alvos**, sistema de **Recorde a Bater** individual salvo localmente com barra de progresso, e os cards dos **até 3 últimos turnos** com ícones em linha única, contagem de usos (`xN`) e dano compacto por habilidade. Fora de combate, os cards se ocultam automaticamente deixando apenas o cabeçalho com fade suave.
-  * **Troca Automática por Turno (Heróis):** Opção ligável/desligável dentro do **Modo Foco** para quem joga com Heróis ou multiconta. Alterna automaticamente o painel na primeira ação direta de qualquer personagem marcado no filtro de **Heróis Monitorados** (ignorando inimigos, DoTs fora de turno e jogadores aleatórios em grupos de 6), preservando o histórico de turnos e o recorde individual de cada Herói durante toda a luta — com selo discreto `AUTO` e suporte a inspeção manual temporária.
+<p align="center">
+  <img src="docs/images/dashboard_combates.png" alt="Dashboard Interativa Pós-Combate (v2.0) — Wakfu Damage Meter" width="840">
+</p>
 
-    <p align="center">
-      <img src="docs/images/modo_foco.png" alt="Modo Foco (Solo / Heróis) — Wakfu Damage Meter" width="460">
-    </p>
-* **Dashboard Interativa Pós-Combate (v2.0):** Histórico persistente em SQLite (últimas 100 lutas + lutas fixadas ilimitadas), executada sob demanda com `0% RAM` quando fechada e acesso em 1 clique pelo Modo Padrão, Modo Foco e Bandeja. Exibe **Dano do grupo**, **Cura e armadura**, **Maior golpe**, **Turnos e críticos**, **Ranking de combatentes** com distribuição elemental (`%`), seletor **`Origem | Elementos`** (Direto / Invocações / Indireto vs. elementos), gráfico de **Evolução por turno em Telemetria**, **Feitiços / Alvos** com ícones oficiais, **ícones oficiais de Chefe de Calabouço e Chefe Supremo**, filtros de *Ignorar Rolha de Poço* / *Monstros ignorados* e exclusão múltipla.
-* **Pacote Oficial de Ícones (Wakfu 1.94 PT-BR):** 960+ ícones em PNG cobrindo todas as 19 classes jogáveis, feitiços inatos, invocações, bombas, armadilhas, estados de dano indireto, sublimações e símbolos oficiais de Chefe de Calabouço e Chefe Supremo, com suporte a desambiguação por classe (`_class_overrides`).
-* **Tratamento Preciso de Mecânicas de Combate:** Atribuição inteligente de invocações e clones (Bombas do Ladino, Dublê do Sram, Clones do Zobal), danos indiretos (como Conflagração e Flamejante), sublimações reflexivas (Contra-Ataque, Casco, Represália e Espinhos) e ataques com arma diretamente ao personagem correto, unificando linhas extras de dano (Armadura, Colisão, Ricochete) no feitiço principal e ignorando fogo amigo.
-* **Análise Detalhada por Turno (Modo Padrão):** Painel expansível com o histórico turno a turno de cada combatente, apresentando média por turno, valor total acumulado e proporção percentual de desempenho.
-* **Histórico do Combate Anterior:** Alternância rápida (`Passado`) para consultar os dados consolidados da última luta encerrada sem interromper o monitoramento da sessão.
-* **Exportação Automática para Excel:** Geração opcional de planilhas formatadas (`.xlsx`) divididas por faixa de nível, contendo histórico das últimas 30 lutas, destaques de recordes pessoais, gráficos comparativos nativos e escolha entre detecção automática ou seleção manual de personagens.
-* **Bandeja do Sistema, Click-Through e Opacidade:** Execução limpa exclusivamente na área de notificação do Windows (ao lado do relógio, sem ocupar a barra de tarefas) com menu rápido para Configurações, alternância de modo, Click-Through e encerramento. Atalho global configurável (padrão `Ctrl+F12`) para tornar o overlay intangível aos cliques durante a luta, além de opacidade independente no Modo Padrão.
-* **Atualizador Integrado:** Verificação automática de novas versões diretamente pelo aplicativo ao iniciar.
+---
+
+### 2. Dois Modos de Overlay em Tempo Real + Barra Lateral de Equipe
+
+* **Modo Padrão (Equipe):** Barra horizontal escalável (`75%–150%`) para até **6 aliados simultâneos**, com abas **Dano**, **Cura**, **Armadura**, acesso em 1 clique à **`Dashboard`**, consulta ao combate anterior (**Passado**), destaque dourado no MVP e painel expansível **Detalhes** turno a turno.
+
+  <p align="center">
+    <img src="docs/images/modo_padrao.png" alt="Modo Padrão (Equipe) — Wakfu Damage Meter" width="640">
+  </p>
+
+* **Modo Foco (Solo / Heróis):** Overlay independente em **RGBA 32-bit** (transparência real por pixel no Windows) com escala independente (`75%–150%`). Exibe o total acumulado com delta flutuante, resumo **Em 1 alvo · N alvos**, **Recorde a Bater** individual com barra de progresso e os cards dos **até 3 últimos turnos** em linha única com ícones oficiais, contagem de lançamentos (`xN`) e dano compacto. Fora de combate, os cards se ocultam automaticamente deixando apenas o cabeçalho discreto.
+* **Troca Automática por Turno (Heróis):** alterna o painel automaticamente na primeira ação direta de qualquer personagem marcado em **Heróis Monitorados** (ignorando inimigos, DoTs fora de turno e aliados aleatórios), preservando histórico e recorde individual de cada Herói — com selo `AUTO` e inspeção manual temporária.
+
+  <p align="center">
+    <img src="docs/images/modo_foco.png" alt="Modo Foco (Solo / Heróis) — Wakfu Damage Meter" width="460">
+  </p>
+
+* **Barra Lateral Flutuante de Equipe (`VerticalPartyRailOverlay`):** aba vertical com **fundo 100% transparente** à esquerda da tela (escala própria `75%–150%`, `0% CPU` em repouso), exibindo os aliados ordenados por dano com troca deslizante animada, moldura dourada no `#1 MVP`, traço lateral dourado no aliado focado e clique direto para focar qualquer personagem — além da cápsula de hover no topo do Modo Foco com acesso imediato à **`Dashboard`**.
+
+  <p align="center">
+    <img src="docs/images/barra_lateral_equipe.png" alt="Barra Lateral de Equipe e Acesso Rápido à Dashboard — Wakfu Damage Meter" width="700">
+  </p>
+
+---
+
+### 3. Configurações Minimalista Clean (`v2.0`)
+Interface escura em 2 colunas sem abas nem rolagem externa, com cantos perfeitamente arredondados e controles customizados: alternância rápida entre **Modo Padrão** e **Modo Foco**, chips clicáveis de **Heróis Monitorados**, sliders dourados de **escala independente (`75%–150%`, passo de `5%`)**, **captura interativa de atalho de Click-through** (padrão `Ctrl+F12`), gerenciamento de **Companheiros (IA)** e acesso direto à **Dashboard**.
+
+<p align="center">
+  <img src="docs/images/configuracoes.png" alt="Configurações Minimalista Clean — Wakfu Damage Meter" width="680">
+</p>
+
+---
+
+### 4. Motor de Combate Calibrado & Recursos Extras
+
+* **Precisão validada nas 19 classes (Wakfu 1.93 / Beléfone 1.94–1.94.1):**
+  * **Origem do Dano:** separação rigorosa entre **Direto**, **Invocações** (summons e clones com turno próprio) e **Indireto** (venenos, glifos, armadilhas, bombas do Ladino, torres do Steamer, mecanismos do Xelor, colisões, sublimações e mecânicas da **Beléfone 1.94**: *Hidrólise* direto + *Glifo Hidrólise / Nogdra* indireto, *Lúmen* 100% indireto de **Luz** e *Gãodra* 100% indireto reativo).
+  * **Suporte Multi-Client:** detecta automaticamente múltiplos clientes do Wakfu gravando no mesmo `wakfu.log` e deduplica eventos sem dobrar dano ou hits.
+  * **Unificação de linhas extras:** agrupa dano complementar (*Armadura*, *Ricochete*, etc.) no feitiço principal, ignora fogo amigo e preserva o título real do Chefe mesmo quando obstáculos/invocações entram no combate.
+* **Pacote Oficial de Ícones (Wakfu 1.94 PT-BR):** mais de **960 ícones em PNG** cobrindo as 19 classes jogáveis, inatos, invocações, bombas, armadilhas, estados indiretos, sublimações e os **ícones oficiais de Chefe de Calabouço e Chefe Supremo**, com desambiguação por classe (`_class_overrides`).
+* **Bandeja do Sistema, Click-Through e Auto-Updater:** execução limpa exclusivamente na área de notificação do Windows (sem poluir a barra de tarefas), atalho global de Click-through configurável e verificação automática de novas versões ao iniciar.
 
 ---
 
 ## Requisitos de Uso
 
-* **Sistema Operacional:** Windows.
-* **Idioma do Jogo:** O cliente do Wakfu deve estar configurado em **Português (PT-BR)**, pois o motor de leitura interpreta os eventos de combate com base nos registros neste idioma.
+* **Sistema Operacional:** Windows 10 / 11.
+* **Idioma do Jogo:** o cliente do Wakfu deve estar configurado em **Português (PT-BR)**, pois o motor de leitura interpreta os eventos de combate com base nos registros neste idioma.
 
 ---
 
@@ -52,25 +84,25 @@ A ferramenta opera de maneira 100% passiva através da leitura dos arquivos de r
 
 1. Baixe a versão mais recente na seção **Releases** deste repositório.
 2. Extraia o conteúdo do arquivo `.zip` em uma pasta de sua preferência.
-3. Execute o arquivo `Wakfu Damage Meter.exe`. O aplicativo ficará acessível pelo ícone na **bandeja do sistema** (ao lado do relógio) — clique com o botão direito no ícone da bandeja ou no overlay para abrir as **Configurações**, alternar entre **Modo Padrão** e **Modo Foco**, escolher o personagem monitorado ou ativar a **Troca Automática (Heróis)**.
-4. Caso o seu jogo não esteja instalado no diretório padrão do Ankama Launcher (`%APPDATA%\zaap\gamesLogs\wakfu\logs`), abra as Configurações do aplicativo e selecione a pasta onde se encontra o arquivo `wakfu.log`.
+3. Execute o arquivo `Wakfu Damage Meter.exe`. O aplicativo ficará acessível pelo ícone na **bandeja do sistema** (ao lado do relógio) — clique com o botão direito no ícone da bandeja ou no overlay para abrir as **Configurações**, abrir a **Dashboard**, alternar entre **Modo Padrão** e **Modo Foco**, escolher o personagem monitorado ou ativar a **Troca Automática (Heróis)**.
+4. Caso o seu jogo não esteja instalado no diretório padrão do Ankama Launcher (`%APPDATA%\zaap\gamesLogs\wakfu\logs`), abra as Configurações e selecione a pasta onde se encontra o arquivo `wakfu.log`.
 
 ---
 
 ## Estrutura do Projeto
 
-* `Wakfu Damage Meter.py` — Código-fonte principal contendo o Modo Padrão, bandeja do sistema, exportação Excel, atualizador integrado e o motor de leitura de combate (`FightState`).
-* `modo_monoconta.py` — Módulo visual isolado do **Modo Foco (Solo / Heróis)** (renderização RGBA via Win32, escala responsiva, cards por turno, Barra Lateral de Equipe, troca automática de Heróis e sistema de recordes).
-* `janela_configuracoes.py` — Interface dedicada de Configurações Minimalista Clean (escala independente `75%–150%`, atalhos e gestão de Heróis).
-* `historico_combates.py` — Armazenamento local em SQLite (`historico_combates.db`), cálculo de porcentagens elementais, filtros de monstros ignorados e catálogo PT-BR de Chefes.
-* `dashboard_combates.py` — Dashboard interativa pós-combate em processo isolado sob demanda (`--dashboard`) com servidor HTTP loopback local.
+* `Wakfu Damage Meter.py` — Script principal contendo o motor de combate (`FightState`), leitura passiva (`LogTailer`), Modo Padrão escalável, Bandeja do Sistema, Click-through, auto-updater e orquestração geral.
+* `modo_monoconta.py` — Módulo visual isolado do **Modo Foco (Solo / Heróis)** e da **Barra Lateral Flutuante de Equipe** (renderização RGBA 32-bit via Win32, escala independente `75%–150%`, cards por turno, troca automática de Heróis e recordes).
+* `janela_configuracoes.py` — Janela dedicada de **Configurações Minimalista Clean** (layout em 2 colunas, escalas independentes, Heróis Monitorados e captura interativa de atalho).
+* `historico_combates.py` — Persistência local em **SQLite** (`historico_combates.db`), cálculo de elementos em `%`, filtros de monstros ignorados e catálogo offline PT-BR de Chefes de Calabouço e Chefes Supremos.
+* `dashboard_combates.py` — **Dashboard Interativa Pós-Combate** em processo isolado sob demanda (`--dashboard`) com servidor HTTP loopback local.
 * `skill_icons.json` — Mapeamento em PT-BR das habilidades, estados, invocações e sublimações para os ícones locais (incluindo overrides por classe).
-* `icones_magias/` — Diretório com os 960 ícones das habilidades do Wakfu utilizados no Modo Foco.
-* `avatares/` — Diretório com os retratos das classes utilizados na interface do Modo Padrão.
+* `icones_magias/` — Diretório com os 960+ ícones oficiais das habilidades do Wakfu e os ícones oficiais de Chefe de Calabouço e Chefe Supremo.
+* `avatares/` — Retratos das 19 classes jogáveis utilizados nos overlays e na Dashboard.
 * `forja.bat` — Script local de compilação e empacotamento (`.exe` + `.zip`) via PyInstaller.
-* `tests/` e `.github/workflows/` — Suíte de smoke tests e pipelines de CI e Release/Deploy automático no GitHub Actions.
-* `docs/` — Documentação técnica do projeto, incluindo o Documento de Requisitos de Produto (`PRD.md`), Registros de Decisão de Arquitetura (`ADRs/`) e o guia de GitFlow/Deploy (`GITFLOW_E_DEPLOY.md`).
-* `requirements.txt` — Lista de bibliotecas Python necessárias para execução e compilação (`Pillow`, `keyboard`, `openpyxl`, `pyinstaller`).
+* `tests/` e `.github/workflows/` — Suíte de smoke tests (incluindo auditoria AST e regressões) e pipelines de CI e Release/Deploy automático no GitHub Actions.
+* `docs/` — Documentação técnica (`PRD.md`, `ADRs/`, `GITFLOW_E_DEPLOY.md`) e ilustrações do README (`docs/images/`).
+* `CHANGELOG.md` e `requirements.txt` — Histórico de versões e dependências Python (`Pillow`, `keyboard`, `pyinstaller`).
 
 ---
 
