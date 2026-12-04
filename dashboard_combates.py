@@ -1177,6 +1177,21 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   .toast.show { opacity: 1; transform: translateY(0); }
 
+  .legal-footer {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 11.5px;
+    line-height: 1.45;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 16px;
+    flex-shrink: 0;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
   }
@@ -1323,6 +1338,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
       </section>
     </div>
+
+    <footer class="legal-footer">
+      <span>WAKFU é um MMORPG publicado pela Ankama. "Wakfu Damage Meter" é uma ferramenta não oficial e sem qualquer vínculo com a Ankama.</span>
+      <span>Ícones e marcas do jogo pertencem à Ankama Games.</span>
+    </footer>
   </main>
 </div>
 

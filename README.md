@@ -2,13 +2,7 @@
 
 O **Wakfu Damage Meter** é um aplicativo de sobreposição (*overlay*) e análise pós-combate leve, desenvolvido para o MMORPG **Wakfu** em Português (PT-BR). Ele acompanha em tempo real **Dano Causado**, **Cura**, **Armadura**, **Dano Sofrido**, **Elementos (%)**, **Origem do Dano** (*Direto, Invocações e Indireto*) e **Críticos**, centralizando todo o histórico e as análises pós-combate na **Dashboard Interativa** em SQLite.
 
-A ferramenta opera de maneira **100% passiva** através da leitura dos arquivos de registro de texto (`.log`) gerados localmente pelo próprio cliente oficial do jogo. Não há qualquer injeção de memória, interceptação de pacotes de rede ou automação de comandos, garantindo total conformidade e segurança para a conta do jogador.
-
-<div align="center">
-  <a href="https://buymeacoffee.com/nemesisrafa" target="_blank">
-    <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="60" width="217">
-  </a>
-</div>
+A ferramenta opera de maneira **100% passiva** através da leitura dos arquivos de registro de texto (`.log`) gerados localmente pelo próprio cliente do jogo. Não há qualquer injeção de memória, interceptação de pacotes de rede, alteração de arquivos do cliente ou automação de comandos.
 
 ---
 
@@ -97,7 +91,7 @@ Interface escura em 2 colunas sem abas nem rolagem externa, com cantos perfeitam
 * `historico_combates.py` — Persistência local em **SQLite** (`historico_combates.db`), cálculo de elementos em `%`, filtros de monstros ignorados e catálogo offline PT-BR de Chefes de Calabouço e Chefes Supremos.
 * `dashboard_combates.py` — **Dashboard Interativa Pós-Combate** em processo isolado sob demanda (`--dashboard`) com servidor HTTP loopback local.
 * `skill_icons.json` — Mapeamento em PT-BR das habilidades, estados, invocações e sublimações para os ícones locais (incluindo overrides por classe).
-* `icones_magias/` — Diretório com os 960+ ícones oficiais das habilidades do Wakfu e os ícones oficiais de Chefe de Calabouço e Chefe Supremo.
+* `icones_magias/` — Diretório com os 960+ ícones de habilidades, estados e chefes do Wakfu (obtidos via [Vertylo/wakassets](https://github.com/Vertylo/wakassets)).
 * `avatares/` — Retratos das 19 classes jogáveis utilizados nos overlays e na Dashboard.
 * `forja.bat` — Script local de compilação e empacotamento (`.exe` + `.zip`) via PyInstaller.
 * `tests/` e `.github/workflows/` — Suíte de smoke tests (incluindo auditoria AST e regressões) e pipelines de CI e Release/Deploy automático no GitHub Actions.
@@ -110,3 +104,16 @@ Interface escura em 2 colunas sem abas nem rolagem externa, com cantos perfeitam
 
 * **Desenvolvedor:** Nemesis (`@NemesisRafa-26`)
 * **Distribuição Oficial:** Exclusivamente via **GitHub Releases** neste repositório.
+
+---
+
+## Aviso Legal e Licença
+
+> **WAKFU** é um MMORPG publicado pela **Ankama**. **"Wakfu Damage Meter"** é uma ferramenta **não oficial**, gratuita e sem qualquer vínculo, patrocínio ou afiliação com a Ankama.
+
+* **Licença do Código-Fonte:** o código-fonte deste projeto é disponibilizado sob a licença **GNU GPLv3** (veja o arquivo [`LICENSE`](LICENSE)).
+* **Propriedade Intelectual de Terceiros:** a licença GPLv3 aplica-se **exclusivamente ao código-fonte** do aplicativo. Todos os ícones, retratos de classes, nomes, elementos visuais e marcas registradas relacionadas ao jogo **Wakfu** são propriedade exclusiva da **Ankama Games** e **não** estão cobertos pela licença GPLv3. Os recursos gráficos de habilidades e estados utilizados para identificação visual foram obtidos a partir do repositório comunitário [Vertylo/wakassets](https://github.com/Vertylo/wakassets) (não extraídos diretamente do cliente do jogo) e são utilizados exclusivamente sem fins lucrativos.
+
+---
+
+<sub>Este projeto é 100% gratuito, de código aberto e sem qualquer recurso pago ou exclusivo. Caso queira oferecer um apoio totalmente voluntário e opcional ao desenvolvedor independente, isso pode ser feito via <a href="https://buymeacoffee.com/nemesisrafa" target="_blank">Buy Me a Coffee</a>.</sub>
