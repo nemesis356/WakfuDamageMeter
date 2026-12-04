@@ -1,6 +1,14 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.2`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.3`).
+
+## [2.0.0.3] - 2026-12-04
+
+### Melhorado
+* **Troca Automática Inteligente no Modo Foco (`AUTO`):** quando a lista **Heróis Monitorados** está vazia, o modo `AUTO` agora reconhece e acompanha automaticamente qualquer aliado jogador que agir no turno (salvando o recorde individual de cada personagem e ignorando monstros/inimigos IA), já funcionando imediatamente sem configuração prévia. Ao marcar personagens em **Heróis Monitorados**, a lista passa a atuar como filtro estrito (ideal para grupos de 6 jogadores).
+* **Feedback mais claro na interface:** substituído o alerta `SEM HERÓIS` por `AGUARDANDO` antes da primeira luta e atualizada a descrição do modo automático em **Configurações**.
+
+---
 
 ## [2.0.0.2] - 2026-12-04
 

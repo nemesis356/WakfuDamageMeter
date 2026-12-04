@@ -1,4 +1,4 @@
-# Wakfu Damage Meter (`v2.0.0.2`)
+# Wakfu Damage Meter (`v2.0.0.3`)
 
 O **Wakfu Damage Meter** é um aplicativo de sobreposição (*overlay*) e análise pós-combate leve, desenvolvido para o MMORPG **Wakfu** em Português (PT-BR). Ele acompanha em tempo real **Dano Causado**, **Cura**, **Armadura**, **Dano Sofrido**, **Elementos (%)**, **Origem do Dano** (*Direto, Invocações e Indireto*) e **Críticos**, centralizando todo o histórico e as análises pós-combate na **Dashboard Interativa** em SQLite.
 
