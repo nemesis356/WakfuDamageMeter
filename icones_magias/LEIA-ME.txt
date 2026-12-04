@@ -1,5 +1,11 @@
-Pasta de Ícones de Magias (Wakfu 1.94 - Modo Monoconta)
-=======================================================
-- sp_*.png : Ícones extraídos de spells (19 classes jogáveis, inatos ativos de barra, comuns, invocações, bombas, armadilhas, balizas e companheiros).
-- st_*.png : Ícones extraídos de states e convertidos de TGA para PNG (dano indireto, venenos, Flamejante, Conflagração, Hemorragia e Sublimações como Contra-Ataque).
-- O mapeamento PT-BR completo fica em 'skill_icons.json' na pasta principal, incluindo '_class_overrides' para desempatar todos os feitiços com nome igual entre classes (Barril, Emboscada, Entalhe, Execução, Perseguição, Pulsação e Rajada).
+Pasta de Ícones de Magias e Estados (Wakfu 1.94)
+================================================
+- Origem dos recursos gráficos: as imagens desta pasta foram obtidas do repositório comunitário https://github.com/Vertylo/wakassets (não foram extraídas diretamente do cliente do jogo).
+- sp_*.png : Ícones de habilidades (19 classes jogáveis, inatos ativos de barra, comuns, invocações, bombas, armadilhas, balizas e companheiros).
+- st_*.png : Ícones de estados e efeitos indiretos (venenos, Flamejante, Conflagração, Hemorragia e Sublimações como Contra-Ataque).
+- ui_boss_*.png : Ícones indicadores de Chefe de Calabouço e Chefe Supremo.
+- O mapeamento PT-BR completo fica em 'skill_icons.json' na pasta principal, incluindo '_class_overrides' para desempatar feitiços com nome igual entre classes (Barril, Emboscada, Entalhe, Execução, Perseguição, Pulsação e Rajada).
+
+Aviso de Propriedade Intelectual:
+WAKFU é um MMORPG publicado pela Ankama. "Wakfu Damage Meter" é uma ferramenta não oficial e sem qualquer vínculo com a Ankama.
+Todos os ícones, imagens e marcas registradas pertencem exclusivamente à Ankama Games e NÃO são cobertos pela licença GPLv3 do código-fonte, sendo utilizados apenas sem fins lucrativos para identificação visual.

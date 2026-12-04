@@ -1,6 +1,17 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.1`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.2`).
+
+## [2.0.0.2] - 2026-12-04
+
+### Adicionado
+* **Adequação às diretrizes da Ankama (Aviso de Não-Afiliação):** adicionado rodapé legível (`>= 10px`) na **Dashboard Interativa** (`dashboard_combates.py`), na janela de **Configurações** (`janela_configuracoes.py`) e no `README.md` declarando explicitamente que o *Wakfu Damage Meter* é uma ferramenta não oficial sem vínculo com a Ankama.
+
+### Alterado
+* **Licença e Propriedade Intelectual (`README.md` e `icones_magias/LEIA-ME.txt`):** esclarecido que a licença **GNU GPLv3** cobre exclusivamente o código-fonte, que todos os ícones e marcas do Wakfu pertencem à **Ankama Games**, e creditada a obtenção dos ícones via repositório comunitário `Vertylo/wakassets`.
+* **Apoio voluntário discreto (`README.md`):** removido o banner do topo e movido o link de apoio opcional para nota discreta no rodapé, reforçando que o app é 100% gratuito e sem recursos pagos.
+
+---
 
 ## [2.0.0.1] - 2026-12-03
 

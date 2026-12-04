@@ -62,8 +62,9 @@ FONT_SM = ("Segoe UI", 8)
 FONT_SM_SB = ("Segoe UI", 8, "bold")
 
 WIN_W = 884
-WIN_H = 692
+WIN_H = 716
 HEADER_H = 54
+FOOTER_H = 34
 CORNER_RADIUS = 20
 
 
@@ -79,7 +80,7 @@ def _rounded_mask_4x(w: int, h: int, r: int) -> Image.Image:
     return m.resize((w, h), Image.Resampling.LANCZOS)
 
 
-def _render_window_shell_image(w: int, h: int, header_h: int, r: int) -> ImageTk.PhotoImage:
+def _render_window_shell_image(w: int, h: int, header_h: int, r: int, footer_h: int = FOOTER_H) -> ImageTk.PhotoImage:
     """Renderiza o shell da janela com os 4 cantos perfeitamente arredondados."""
     body = Image.new("RGBA", (w, h), (*BG_SHELL_RGB, 255))
     d = ImageDraw.Draw(body)
@@ -88,9 +89,14 @@ def _render_window_shell_image(w: int, h: int, header_h: int, r: int) -> ImageTk
     d.rectangle((0, 0, w, header_h), fill=(*BG_HEADER_RGB, 255))
     d.line((0, header_h, w, header_h), fill=(*DIVIDER_RGB, 255), width=1)
 
+    # Rodapé institucional (aviso obrigatório de não-afiliação)
+    if footer_h > 0:
+        d.rectangle((0, h - footer_h, w, h), fill=(*BG_HEADER_RGB, 255))
+        d.line((0, h - footer_h, w, h - footer_h), fill=(*DIVIDER_RGB, 255), width=1)
+
     # Divisória vertical central entre as 2 colunas
     mid_x = w // 2
-    d.line((mid_x, header_h + 20, mid_x, h - 20), fill=(*DIVIDER_RGB, 255), width=1)
+    d.line((mid_x, header_h + 20, mid_x, h - footer_h - 18), fill=(*DIVIDER_RGB, 255), width=1)
 
     # Ícone vetorial da engrenagem dourada no cabeçalho (4x supersampled)
     gear_s = 4
@@ -910,9 +916,16 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     shell_canvas = tk.Canvas(tw, width=win_w, height=win_h, bg=CHROMA_KEY, highlightthickness=0, bd=0)
     shell_canvas.pack(fill="both", expand=True)
 
-    shell_img = _render_window_shell_image(win_w, win_h, HEADER_H, CORNER_RADIUS)
+    shell_img = _render_window_shell_image(win_w, win_h, HEADER_H, CORNER_RADIUS, FOOTER_H)
     tw._shell_img = shell_img  # mantém referência viva contra GC
     shell_canvas.create_image(0, 0, image=shell_img, anchor="nw")
+
+    # Rodapé institucional (aviso obrigatório de não-afiliação Ankama, >= 10px)
+    shell_canvas.create_text(
+        win_w // 2, win_h - FOOTER_H // 2,
+        text='WAKFU é um MMORPG publicado pela Ankama. "Wakfu Damage Meter" é uma ferramenta não oficial sem vínculo com a Ankama.',
+        fill=TXT_MUTED, font=FONT_SM, anchor="center"
+    )
 
     # Textos do cabeçalho (limpo, sem cápsula decorativa)
     shell_canvas.create_text(50, HEADER_H // 2, text="Configurações", fill=TXT_PRI, font=FONT_TITLE, anchor="w")
@@ -976,11 +989,12 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     lx = pad_x
     rx = mid_x + 22
 
-    left_col = tk.Frame(tw, bg=BG_SHELL, width=col_w, height=win_h - HEADER_H - 22)
+    col_h = win_h - HEADER_H - FOOTER_H - 22
+    left_col = tk.Frame(tw, bg=BG_SHELL, width=col_w, height=col_h)
     left_col.pack_propagate(False)
     shell_canvas.create_window(lx, HEADER_H + 16, window=left_col, anchor="nw")
 
-    right_col = tk.Frame(tw, bg=BG_SHELL, width=col_w, height=win_h - HEADER_H - 22)
+    right_col = tk.Frame(tw, bg=BG_SHELL, width=col_w, height=col_h)
     right_col.pack_propagate(False)
     shell_canvas.create_window(rx, HEADER_H + 16, window=right_col, anchor="nw")
 
@@ -1581,7 +1595,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         bg_parent=BG_SHELL, fill=GREEN, hover_fill=GREEN_HOVER
     ).pack(side="left", padx=(8, 0))
 
-    comp_list_h = max(168, win_h - HEADER_H - 360)
+    comp_list_h = max(156, win_h - HEADER_H - FOOTER_H - 360)
     comp_list = CleanScrollList(right_col, width=col_w, height=comp_list_h)
     comp_list.pack(anchor="w")
 
