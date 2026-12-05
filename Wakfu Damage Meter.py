@@ -9,6 +9,7 @@ Wakfu Damage Meter - Class Recognition Engine (v1.7.0.0)
   4. Proteção total do Zobal e seus clones mantida da v1.6.0.38/39.
 """
 
+import base64
 import ctypes
 import glob
 import json
@@ -52,8 +53,9 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.0.4"
+APP_VERSION = "2.0.0.5"
 CONFIG_SCHEMA_VERSION = 4
+UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
 
 DEFAULT_LOG_PATH = os.path.expandvars(r"%APPDATA%\zaap\gamesLogs\wakfu\logs")
@@ -3023,31 +3025,81 @@ class OverlayApp:
             if l < c: return False
         return False
 
-    def _check_for_updates(self):
-        if not UPDATE_JSON_URL.startswith("http"): return
-        try:
+    def _fetch_latest_update_info(self):
+        """Consulta a versão mais recente (API do GitHub sem cache CDN primeiro; fallback para raw)."""
+        headers = {
+            "User-Agent": "WakfuDamageMeterUpdater",
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache",
+        }
+        last_err = None
+        if UPDATE_API_URL.startswith("http"):
+            try:
+                req_api = urllib.request.Request(UPDATE_API_URL, headers=headers)
+                with urllib.request.urlopen(req_api, timeout=6) as response:
+                    meta = json.loads(response.read().decode("utf-8"))
+                raw_b64 = meta.get("content") or ""
+                if raw_b64:
+                    data = json.loads(base64.b64decode(raw_b64).decode("utf-8"))
+                    return data.get("version"), data.get("download_url")
+            except Exception as exc:
+                last_err = exc
+
+        if UPDATE_JSON_URL.startswith("http"):
             url_with_cachebuster = f"{UPDATE_JSON_URL}?t={int(time.time())}"
-            req = urllib.request.Request(url_with_cachebuster, headers={
-                'User-Agent': 'WakfuDamageMeterUpdater',
-                'Cache-Control': 'no-cache',
-                'Pragma': 'no-cache'
-            })
-            with urllib.request.urlopen(req, timeout=5) as response:
-                data = json.loads(response.read().decode('utf-8'))
+            req = urllib.request.Request(url_with_cachebuster, headers=headers)
+            with urllib.request.urlopen(req, timeout=6) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            return data.get("version"), data.get("download_url")
 
-            latest_version = data.get("version")
-            download_url = data.get("download_url")
+        if last_err:
+            raise last_err
+        return None, None
 
-            if latest_version and self._is_newer_version(latest_version, APP_VERSION):
+    def _check_for_updates(self):
+        try:
+            latest_version, download_url = self._fetch_latest_update_info()
+            if latest_version and download_url and self._is_newer_version(latest_version, APP_VERSION):
                 self.root.after(2000, lambda: self._ask_update(latest_version, download_url))
         except Exception:
             pass
 
+    def _check_for_updates_manual(self, on_result=None):
+        """Verificação manual acionada pela janela de Configurações (sem reiniciar o app)."""
+        def _worker():
+            try:
+                latest_version, download_url = self._fetch_latest_update_info()
+                if latest_version and download_url and self._is_newer_version(latest_version, APP_VERSION):
+                    def _on_avail():
+                        if callable(on_result):
+                            try:
+                                on_result("available", latest_version)
+                            except Exception:
+                                pass
+                        self._ask_update(latest_version, download_url)
+                    self.root.after(0, _on_avail)
+                else:
+                    if callable(on_result):
+                        self.root.after(0, lambda: on_result("up_to_date", latest_version or APP_VERSION))
+            except Exception:
+                if callable(on_result):
+                    self.root.after(0, lambda: on_result("error", None))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _ask_update(self, latest_version, download_url):
         self._modal_dialog_open = True
+        parent_win = (
+            self.settings_window
+            if hasattr(self, "settings_window") and self.settings_window and self.settings_window.winfo_exists()
+            else self.root
+        )
         try:
-            ans = messagebox.askyesno("Atualização Disponível",
-                f"Uma nova versão ({latest_version}) do Wakfu Damage Meter está disponível!\n\nDeseja baixar e instalar agora automaticamente?")
+            ans = messagebox.askyesno(
+                "Atualização Disponível",
+                f"Uma nova versão ({latest_version}) do Wakfu Damage Meter está disponível!\n\nDeseja baixar e instalar agora automaticamente?",
+                parent=parent_win,
+            )
         finally:
             self._modal_dialog_open = False
         if ans:
@@ -4086,7 +4138,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_4")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_5")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

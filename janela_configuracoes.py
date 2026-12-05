@@ -1595,7 +1595,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         bg_parent=BG_SHELL, fill=GREEN, hover_fill=GREEN_HOVER
     ).pack(side="left", padx=(8, 0))
 
-    comp_list_h = max(156, win_h - HEADER_H - FOOTER_H - 360)
+    comp_list_h = max(142, win_h - HEADER_H - FOOTER_H - 382)
     comp_list = CleanScrollList(right_col, width=col_w, height=comp_list_h)
     comp_list.pack(anchor="w")
 
@@ -1645,12 +1645,57 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         if callable(fn):
             fn()
 
+    dash_actions_row = tk.Frame(right_col, bg=BG_SHELL)
+    dash_actions_row.pack(fill="x", anchor="w")
+
     RoundedButton(
-        right_col, text="Abrir Dashboard", command=_open_dash_from_settings,
+        dash_actions_row, text="Abrir Dashboard", command=_open_dash_from_settings,
         width=168, height=34, radius=8,
         bg_parent=BG_SHELL, fill="#242014", hover_fill="#332c19",
         outline=GOLD, hover_outline=GOLD_LIGHT, fg=GOLD_LIGHT
-    ).pack(anchor="w")
+    ).pack(side="left")
+
+    update_checking = {"busy": False}
+
+    def _on_check_updates_click():
+        if update_checking["busy"]:
+            return
+        fn = getattr(app, "_check_for_updates_manual", None)
+        if not callable(fn):
+            return
+        update_checking["busy"] = True
+        check_upd_btn.set_enabled(False)
+        update_status_lbl.config(text="Verificando atualizações...", fg=TXT_MUTED)
+
+        def _done(status, ver):
+            update_checking["busy"] = False
+            try:
+                if not tw.winfo_exists():
+                    return
+                check_upd_btn.set_enabled(True)
+                if status == "available":
+                    update_status_lbl.config(text=f"Nova versão v{str(ver).lstrip('vV')} disponível!", fg=GOLD_LIGHT)
+                elif status == "up_to_date":
+                    update_status_lbl.config(text=f"Você já está na versão mais recente (v{app_version}).", fg=GREEN_TXT)
+                else:
+                    update_status_lbl.config(text="Não foi possível verificar agora. Tente novamente.", fg=CORAL)
+            except Exception:
+                pass
+
+        fn(on_result=_done)
+
+    check_upd_btn = RoundedButton(
+        dash_actions_row, text="Verificar atualizações", command=_on_check_updates_click,
+        width=172, height=34, radius=8,
+        bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
+        fg=TXT_PRI, outline=BORDER_INPUT, hover_outline=GOLD
+    )
+    check_upd_btn.pack(side="left", padx=(10, 0))
+
+    update_status_lbl = tk.Label(
+        right_col, text="", bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="w"
+    )
+    update_status_lbl.pack(fill="x", pady=(8, 0))
 
     # ==================== SINCRONIZAÇÃO DE MODO / HERÓIS / OPACIDADE ====================
     def _update_mono_char_ui():
