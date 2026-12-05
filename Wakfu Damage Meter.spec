@@ -1,8 +1,4 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_submodules
-
-hiddenimports = ['modo_monoconta', 'PIL.ImageFilter', 'PIL.ImageFont']
-hiddenimports += collect_submodules('openpyxl')
 
 
 a = Analysis(
@@ -10,7 +6,7 @@ a = Analysis(
     pathex=['.'],
     binaries=[],
     datas=[('icone.ico', '.')],
-    hiddenimports=hiddenimports,
+    hiddenimports=['modo_monoconta', 'janela_configuracoes', 'historico_combates', 'dashboard_combates', 'PIL.ImageFilter', 'PIL.ImageFont'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

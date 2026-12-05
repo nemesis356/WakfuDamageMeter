@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v2.0.0.5`)
+# Dossiê Técnico — Wakfu Damage Meter (`v2.0.0.6`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.0.5`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.0.6`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -39,7 +39,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Auto-Updater e orquestração do Modo Foco, Configurações e Dashboard `--dashboard`). `APP_VERSION = "2.0.0.1"`. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Auto-Updater e orquestração do Modo Foco, Configurações e Dashboard `--dashboard`). `APP_VERSION = "2.0.0.6"`. |
 | `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager`, `_FontCache`, `VerticalPartyRailOverlay` (aba vertical flutuante de equipe com fundo 0%, entrada deslizante e troca simultânea de ranking) e `MonoAccountOverlay`. **Zero** lógica de leitura de log ou parsing. |
 | `janela_configuracoes.py` | Módulo isolado da janela de Configurações Minimalista Clean (`884×692`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, layout em 2 colunas sem caixas aninhadas, controle segmentado, switches em pílula, sliders dourados adaptativos `75%–150%` passo `5%`, chips de Heróis, listas recuadas com scrollbar discreta e captura interativa de atalho). |
 | `historico_combates.py` | Módulo SQLite nativo (`historico_combates.db`, modo WAL, 0 dependências externas) para histórico rico de combates da Etapa 1 do Dashboard (`v2.0.0.0`): salva apenas aliados + summons/clones sob o dono (até 100 lutas não fixadas + fixadas ilimitadas), calcula porcentagens inteiras por elemento por personagem somando 100% (`element_pcts` / `element_badges`), filtro de Rolha de Poço e monstros ignorados, exclusão em lote, busca, fixar, renomear e exportar/importar JSON. |
