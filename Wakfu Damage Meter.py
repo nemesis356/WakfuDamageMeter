@@ -40,17 +40,19 @@ from historico_combates import (
     CombatHistoryStore,
     HISTORY_DB_FILENAME,
     build_combat_record_from_snapshot,
+    classify_boss_kind,
     load_dashboard_prefs,
     should_ignore_record,
 )
 try:
-    from dashboard_combates import launch_dashboard_subprocess
+    from dashboard_combates import launch_dashboard_subprocess, focus_existing_dashboard_window
 except Exception:
     launch_dashboard_subprocess = None
+    focus_existing_dashboard_window = None
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.0.3"
+APP_VERSION = "2.0.0.4"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
 
@@ -460,6 +462,7 @@ class FightState:
             self.current_combatants = set()
             self.enemy_entities = set()
             self.initial_enemies = set()
+            self.initial_enemy_ids = defaultdict(set)
             self.summon_owner = {}
             self.tag_owner = {}
             self.self_owned_carriers = defaultdict(list)
@@ -565,16 +568,48 @@ class FightState:
             key=lambda it: (-it[1], it[0]),
         )
         initial_alive = self.initial_enemies & self.enemy_entities
-        initial_ranked = [(name, dmg) for name, dmg in enemies_ranked if name in initial_alive]
-        if initial_ranked:
+        enemy_counts = {
+            name: max(1, len(ids)) for name, ids in self.initial_enemy_ids.items()
+        }
+
+        def _per_unit_key(item):
+            name, dmg = item
+            cnt = enemy_counts.get(name, 1)
+            return (-(dmg / cnt), -dmg, name)
+
+        # 1. Prioridade absoluta: Chefe Supremo > Chefe de Calabouço (nunca deixa adds roubarem o título do Chefe)
+        all_enemy_candidates = list(dict.fromkeys(
+            [name for name, _ in enemies_ranked]
+            + sorted(initial_alive)
+            + sorted(self.enemy_entities)
+        ))
+        boss_ult = [n for n in all_enemy_candidates if classify_boss_kind(title=n) == "ultimate"]
+        boss_dng = [n for n in all_enemy_candidates if classify_boss_kind(title=n) == "dungeon"]
+
+        initial_ranked = sorted(
+            ((name, dmg) for name, dmg in enemies_ranked if name in initial_alive),
+            key=_per_unit_key,
+        )
+        enemies_ranked_per_unit = sorted(enemies_ranked, key=_per_unit_key)
+
+        if boss_ult:
+            boss_ult.sort(key=lambda n: _per_unit_key((n, self.enemy_damage_taken.get(n, 0))))
+            main_enemy = boss_ult[0]
+            enemies_list = [main_enemy] + [n for n in all_enemy_candidates if n != main_enemy]
+        elif boss_dng:
+            boss_dng.sort(key=lambda n: _per_unit_key((n, self.enemy_damage_taken.get(n, 0))))
+            main_enemy = boss_dng[0]
+            enemies_list = [main_enemy] + [n for n in all_enemy_candidates if n != main_enemy]
+        elif initial_ranked:
+            # 2. Fallback inteligente: maior dano médio por exemplar (1 Chefe com 40k PV vence 3 mobs de 15k = 45k)
             main_enemy = initial_ranked[0][0]
             enemies_list = [name for name, _ in enemies_ranked]
-        elif enemies_ranked:
-            main_enemy = enemies_ranked[0][0]
+        elif enemies_ranked_per_unit:
+            main_enemy = enemies_ranked_per_unit[0][0]
             enemies_list = [name for name, _ in enemies_ranked]
         elif initial_alive:
             enemies_list = sorted(self.enemy_entities)
-            main_enemy = sorted(initial_alive)[0]
+            main_enemy = sorted(initial_alive, key=lambda n: (enemy_counts.get(n, 1), n))[0]
         elif self.enemy_entities:
             enemies_list = sorted(self.enemy_entities)
             main_enemy = enemies_list[0]
@@ -938,6 +973,8 @@ class FightState:
                             self.enemy_entities.add(name)
                             if not self.combat_phase_started:
                                 self.initial_enemies.add(name)
+                                if fighter_id:
+                                    self.initial_enemy_ids[name].add(fighter_id.strip())
                             if self.is_ai_controlled.get(name) is not False:
                                 self.is_ai_controlled[name] = True
                     else:
@@ -2508,6 +2545,7 @@ class OverlayApp:
         self._last_display_order = None
         self._last_saved_config_json = None
         self._topmost_tick = 0
+        self._overlays_yielded_to_dashboard = False
         self.clickthrough = False
 
         self.view_last_fight = False
@@ -2877,11 +2915,84 @@ class OverlayApp:
         except Exception:
             pass
 
+    def _is_dashboard_foreground(self) -> bool:
+        """Retorna True quando a janela da própria Dashboard está aberta e em primeiro plano."""
+        proc = getattr(self, "_dashboard_proc", None)
+        if proc is None or proc.poll() is not None:
+            return False
+        if sys.platform != "win32":
+            return False
+        try:
+            user32 = ctypes.windll.user32
+            user32.GetForegroundWindow.argtypes = []
+            user32.GetForegroundWindow.restype = ctypes.c_void_p
+            user32.GetClassNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+            user32.GetClassNameW.restype = ctypes.c_int
+            user32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+            user32.GetWindowTextW.restype = ctypes.c_int
+
+            fg = user32.GetForegroundWindow()
+            if not fg:
+                return False
+            cls_buf = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(fg, cls_buf, 64)
+            if cls_buf.value != "Chrome_WidgetWin_1":
+                return False
+            txt_buf = ctypes.create_unicode_buffer(128)
+            user32.GetWindowTextW(fg, txt_buf, 128)
+            title = (txt_buf.value or "").strip()
+            return title == "Dashboard" or title.startswith("Dashboard —") or title.startswith("Dashboard -")
+        except Exception:
+            return False
+
+    def _apply_overlays_topmost(self, enabled: bool):
+        """Ativa ou rebaixa o topmost das janelas do aplicativo (ex.: para ficarem sob a Dashboard)."""
+        flag = bool(enabled)
+        self._overlays_yielded_to_dashboard = not flag
+        is_mono_mode = (self.display_mode == "monoconta" and self.mono_overlay is not None)
+
+        for win in (self.bg_window, self.root, self.details_bg, self.details_root):
+            try:
+                win.attributes("-topmost", flag)
+                if not flag:
+                    win.lower()
+            except Exception:
+                pass
+
+        if flag and not is_mono_mode:
+            try:
+                self.bg_window.lift()
+                self.root.lift()
+                if self.show_details:
+                    self.details_bg.lift()
+                    self.details_root.lift()
+            except Exception:
+                pass
+
+        if self.mono_overlay is not None:
+            try:
+                self.mono_overlay.set_topmost(flag)
+            except Exception:
+                pass
+
+        if hasattr(self, "settings_window") and self.settings_window:
+            try:
+                if self.settings_window.winfo_exists():
+                    self.settings_window.attributes("-topmost", flag)
+                    if flag:
+                        self.settings_window.lift()
+                    else:
+                        self.settings_window.lower()
+            except Exception:
+                pass
+
     def _open_dashboard(self):
         if launch_dashboard_subprocess is None:
             return
         proc = getattr(self, "_dashboard_proc", None)
         if proc is not None and proc.poll() is None:
+            if focus_existing_dashboard_window is not None:
+                focus_existing_dashboard_window()
             return
         db_path = os.path.join(BASE_DIR, HISTORY_DB_FILENAME)
         self._dashboard_proc = launch_dashboard_subprocess(BASE_DIR, db_path, self._config_path())
@@ -3552,10 +3663,17 @@ del "%~f0"
             self._topmost_tick = (self._topmost_tick + 1) % 4
             is_mono_mode = (self.display_mode == "monoconta" and self.mono_overlay is not None)
 
+            dash_fg = self._is_dashboard_foreground()
+            if dash_fg:
+                if not self._overlays_yielded_to_dashboard:
+                    self._apply_overlays_topmost(False)
+            elif self._overlays_yielded_to_dashboard:
+                self._apply_overlays_topmost(True)
+
             any_popup_open = bool(getattr(self, "_popup_menu_open", False)) or (
                 self.mono_overlay is not None and self.mono_overlay.is_popup_open()
             )
-            if not self.clickthrough and not self._modal_dialog_open and not any_popup_open and self._topmost_tick == 0:
+            if not dash_fg and not self.clickthrough and not self._modal_dialog_open and not any_popup_open and self._topmost_tick == 0:
                 if is_mono_mode:
                     self.mono_overlay.lift_topmost()
                 else:
@@ -3968,7 +4086,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_3")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_4")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

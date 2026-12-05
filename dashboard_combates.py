@@ -2460,7 +2460,11 @@ def _seed_clean_browser_profile(profile_dir: str):
         with open(os.path.join(profile_dir, "First Run"), "w", encoding="utf-8") as f:
             f.write("")
         prefs = {
-            "browser": {"has_seen_welcome_page": True, "check_default_browser": False},
+            "browser": {
+                "has_seen_welcome_page": True,
+                "check_default_browser": False,
+                "window_placement": {"maximized": True},
+            },
             "signin": {"allowed": False, "allowed_on_next_startup": False},
             "sync": {"requested": False, "suppress_start": True},
             "edge": {
@@ -2504,6 +2508,119 @@ def _is_pid_alive(pid: int) -> bool:
         return True
     except OSError:
         return False
+
+
+def _is_dashboard_window_title(title: str) -> bool:
+    t = (title or "").strip()
+    return t == "Dashboard" or t.startswith("Dashboard —") or t.startswith("Dashboard -")
+
+
+def _find_dashboard_hwnd(target_pid: int = 0) -> int | None:
+    """Localiza o HWND visível da janela da própria Dashboard (Chrome/Brave/Edge)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+        user32.EnumWindows.argtypes = [WNDENUMPROC, ctypes.c_void_p]
+        user32.EnumWindows.restype = ctypes.c_int
+        user32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+        user32.IsWindowVisible.restype = ctypes.c_int
+        user32.GetClassNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+        user32.GetClassNameW.restype = ctypes.c_int
+        user32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        user32.GetWindowThreadProcessId.restype = ctypes.c_uint32
+
+        exact_match = []
+        pid_match = []
+        cls_buf = ctypes.create_unicode_buffer(64)
+        txt_buf = ctypes.create_unicode_buffer(256)
+
+        def _cb(hwnd, _lparam):
+            if not hwnd or not user32.IsWindowVisible(hwnd):
+                return 1
+            user32.GetClassNameW(hwnd, cls_buf, 64)
+            if cls_buf.value != "Chrome_WidgetWin_1":
+                return 1
+            user32.GetWindowTextW(hwnd, txt_buf, 256)
+            title = txt_buf.value
+            if target_pid:
+                pid_val = ctypes.c_uint32(0)
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid_val))
+                if pid_val.value == target_pid and title:
+                    pid_match.append(int(hwnd))
+            if _is_dashboard_window_title(title):
+                exact_match.append(int(hwnd))
+                return 0
+            return 1
+
+        cb = WNDENUMPROC(_cb)
+        user32.EnumWindows(cb, 0)
+        if exact_match:
+            return exact_match[0]
+        if pid_match:
+            return pid_match[0]
+    except Exception:
+        pass
+    return None
+
+
+def focus_existing_dashboard_window() -> bool:
+    """Traz a janela já aberta da Dashboard para primeiro plano e maximizada."""
+    if sys.platform != "win32":
+        return False
+    hwnd = _find_dashboard_hwnd(0)
+    if not hwnd:
+        return False
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.ShowWindow.restype = ctypes.c_int
+        user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+        user32.SetForegroundWindow.restype = ctypes.c_int
+        SW_MAXIMIZE = 3
+        user32.ShowWindow(hwnd, SW_MAXIMIZE)
+        user32.SetForegroundWindow(hwnd)
+        return True
+    except Exception:
+        return False
+
+
+def _maximize_dashboard_window_async(browser_pid: int, stop_event: threading.Event):
+    """Garante via Win32 que a janela da Dashboard abra maximizada e em foco."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.ShowWindow.restype = ctypes.c_int
+        user32.IsZoomed.argtypes = [ctypes.c_void_p]
+        user32.IsZoomed.restype = ctypes.c_int
+        user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+        user32.SetForegroundWindow.restype = ctypes.c_int
+        SW_MAXIMIZE = 3
+
+        deadline = time.monotonic() + 10.0
+        maximized_once = False
+        while time.monotonic() < deadline and not stop_event.is_set():
+            hwnd = _find_dashboard_hwnd(browser_pid)
+            if hwnd:
+                if not user32.IsZoomed(hwnd):
+                    user32.ShowWindow(hwnd, SW_MAXIMIZE)
+                user32.SetForegroundWindow(hwnd)
+                if maximized_once:
+                    return
+                maximized_once = True
+                time.sleep(0.35)
+                continue
+            time.sleep(0.12)
+    except Exception:
+        pass
 
 
 def _kill_process_tree(proc):
@@ -2560,7 +2677,7 @@ def run_dashboard_process(base_dir: str, db_path: str, config_path: str, parent_
             cmd = [
                 browser,
                 f"--app={url}",
-                "--window-size=1480,880",
+                "--start-maximized",
                 f"--user-data-dir={tmp_profile}",
                 "--no-first-run",
                 "--no-default-browser-check",
@@ -2574,6 +2691,11 @@ def run_dashboard_process(base_dir: str, db_path: str, config_path: str, parent_
                 cmd.append("--inprivate")
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             proc = subprocess.Popen(cmd, creationflags=creationflags)
+            threading.Thread(
+                target=_maximize_dashboard_window_async,
+                args=(proc.pid, srv.shutdown_event),
+                daemon=True,
+            ).start()
             # Aguarda encerramento da janela OU fechamento do Wakfu Damage Meter
             while True:
                 if parent_closed.is_set() or (parent_pid and not _is_pid_alive(parent_pid)):

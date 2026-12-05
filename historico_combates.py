@@ -38,8 +38,11 @@ ULTIMATE_BOSS_PATTERNS = (
     "amilkar",
     "corvo negro",
     "magmog",
+    "gobbalrog",
     "dragao-porco",
     "dragao porco",
+    "porco-dragao",
+    "porco dragao",
     "garra de aco",
     "bico de aco",
     "nogord",
@@ -52,16 +55,35 @@ ULTIMATE_BOSS_PATTERNS = (
     "noximilien",
     "neo-nox",
     "cire momore",
+    "ignemikhal",
 )
 
 DUNGEON_BOSS_EXACT = frozenset({
     "sombra",
+    "patife",
+    "piktus",
+    "mihmol",
+    "telob",
+    "flaxhid",
+    "potofeu",
+    "womewo",
+    "khaang",
+    "convolvula",
+    "ar'nan",
+    "arnan",
+    "zulnara",
+    "a freira",
 })
 
 DUNGEON_BOSS_PATTERNS = (
-    # Chefes clássicos / Astrub / Nações / Ilhas intermediárias
+    # Chefes clássicos / Astrub / Nações / Ilhas iniciais e intermediárias (12-110)
     "papatudo real",
+    "papatudo celestial",
+    "chefe de guerra papatudo",
+    "rei papatudo",
     "tofu real",
+    "tofu imperial",
+    "tofucaloso",
     "javali real",
     "smagador real",
     "gelatina real",
@@ -70,38 +92,69 @@ DUNGEON_BOSS_PATTERNS = (
     "papa-mosca real",
     "caranguejo real",
     "escarafolha real",
+    "escaraforiz dourado",
+    "escaraforiz imperial",
     "shin larva",
+    "larviolenta",
+    "arakne magna",
+    "arakne regencial",
+    "arakne real",
     "bworka",
+    "bwork magico",
+    "chefe de guerra bwork",
     "mulobo",
     "abraknideo ancestral",
+    "chao mole",
     "vampyro",
     "conde wagnar",
+    "viktoria franz kenstein",
+    "viktoria-france kenstein",
+    "bilbymoule",
+    "yech'ti'wawa",
+    "yech'ti",
     "corvo-chefe",
     "rato preto",
     "rato branco",
-    "wa wabbit",
     "kralamor",
+    "sr. miaw",
+    "espetor",
+    "tormentor",
+    "capitao chafer",
+    "rei chafer",
+    "chafer ronin",
+    "chafer lancero",
+    "mestre corvo",
+    "pohl, o polvo",
+    "khaang",
+    "convolvula",
+    # Faixas 111-170 (Frigost, Wabbits, Zinit Baixo, Dimensões Divinas)
+    "hagen-glass",
+    "embaixatriz",
+    "embassatroll",
+    "mestre flaxhid",
+    "mihmol, o empalador",
+    "telob, o xama-esporo",
+    "potofeu, grande mestre",
+    "lin shi",
+    "wa wabbit",
     "missiz frizz",
     "conde traspafrent",
     "harebourg",
     "sylarg",
     "nileza",
     "klime",
-    "mestre corvo",
-    "sr. miaw",
-    "espetor",
-    "tormentor",
-    "capitao chafer",
-    "rei chafer",
-    "chafer lancero",
     "rainha dos ladroes",
+    "rainha schnek",
     "rei nidas",
+    "rei perfuratroz",
     "vertox",
     "mallox",
     "baleiabot",
-    # Moon / Zinit / Dimensões / Endgame (171-245)
+    # Moon / Zinit / Osamosa / Shukrute / Ilha das Brumas / Endgame (171-245)
     "krokosch",
     "kanniball ebil",
+    "kanibru",
+    "koko, o nutt",
     "tropikos",
     "pandora",
     "minibulia",
@@ -114,6 +167,10 @@ DUNGEON_BOSS_PATTERNS = (
     "dathura",
     "founoroshi",
     "tal kasha",
+    "scorpisoteio",
+    "escorpisoteador",
+    "crustacerebro",
+    "chefe de guerra zulnara",
     "mestre da bruma",
     "guardiao das nevoas",
 )
@@ -383,6 +440,14 @@ def build_combat_record_from_snapshot(
     title = str(meta_in.get("main_enemy") or "").strip() or (
         enemies_list[0] if enemies_list else ("Combate PvP" if fight_type == "PvP" else "Combate")
     )
+    # Garante que Chefe Supremo / Chefe de Calabouço presente na luta sempre prevaleça no título
+    if classify_boss_kind(title=title) is None and enemies_list:
+        ult_match = next((e for e in enemies_list if classify_boss_kind(title=e) == "ultimate"), None)
+        dng_match = next((e for e in enemies_list if classify_boss_kind(title=e) == "dungeon"), None)
+        if ult_match:
+            title = ult_match
+        elif dng_match:
+            title = dng_match
 
     total_damage = 0
     total_healing = 0

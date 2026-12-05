@@ -691,6 +691,35 @@ def test_historico_combates(wdm):
     assert "Efeito Indireto" not in (s_reg["skill_damage"].get("BelOutro", {}).get(1, {})), "BUG-005: skill fantasma Efeito Indireto gerada!"
     assert s_reg["fight_meta"]["main_enemy"] == "ChefeBoss", f"BUG-007: título incorreto '{s_reg['fight_meta']['main_enemy']}' em vez de 'ChefeBoss'"
 
+    # Regressão título de Chefe: adds repetidos com mais dano somado NUNCA roubam o título do Chefe
+    fs_boss = wdm.FightState()
+    fs_boss.process_line("INFO 15:10:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_boss.process_line("INFO 15:10:00,100 - [_FL_] fightId=9998 HeroT breed : 8 [310] isControlledByAI=false", suppress_callbacks=True)
+    fs_boss.process_line("INFO 15:10:00,100 - [_FL_] fightId=9998 MobComum breed : 4221 [911] isControlledByAI=true", suppress_callbacks=True)
+    fs_boss.process_line("INFO 15:10:00,100 - [_FL_] fightId=9998 MobComum breed : 4221 [912] isControlledByAI=true", suppress_callbacks=True)
+    fs_boss.process_line("INFO 15:10:00,100 - [_FL_] fightId=9998 MobComum breed : 4221 [913] isControlledByAI=true", suppress_callbacks=True)
+    fs_boss.process_line("INFO 15:10:00,100 - [_FL_] fightId=9998 Missiz Frizz breed : 4300 [914] isControlledByAI=true", suppress_callbacks=True)
+    fs_boss.process_line("INFO 15:10:01,000 - [Registro de Lutas] HeroT lança Espada Celeste.", suppress_callbacks=True)
+    fs_boss.process_line("INFO 15:10:01,010 - [Registro de Lutas] MobComum: -54.000 PV (Ar)", suppress_callbacks=True)
+    fs_boss.process_line("INFO 15:10:01,020 - [Registro de Lutas] Missiz Frizz: -30.000 PV (Ar)", suppress_callbacks=True)
+    sb = fs_boss.snapshot()
+    assert sb["fight_meta"]["main_enemy"] == "Missiz Frizz", f"Adds roubaram título do Chefe: {sb['fight_meta']}"
+    assert hc.classify_boss_kind(title=sb["fight_meta"]["main_enemy"]) == "dungeon"
+
+    # Regressão dano por exemplar: 1 chefe novo fora do catálogo (35k/un) vence 3 mobs repetidos (45k / 3 = 15k/un)
+    fs_u = wdm.FightState()
+    fs_u.process_line("INFO 15:15:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_u.process_line("INFO 15:15:00,100 - [_FL_] fightId=9997 HeroT breed : 8 [310] isControlledByAI=false", suppress_callbacks=True)
+    fs_u.process_line("INFO 15:15:00,100 - [_FL_] fightId=9997 MobSala breed : 4221 [921] isControlledByAI=true", suppress_callbacks=True)
+    fs_u.process_line("INFO 15:15:00,100 - [_FL_] fightId=9997 MobSala breed : 4221 [922] isControlledByAI=true", suppress_callbacks=True)
+    fs_u.process_line("INFO 15:15:00,100 - [_FL_] fightId=9997 MobSala breed : 4221 [923] isControlledByAI=true", suppress_callbacks=True)
+    fs_u.process_line("INFO 15:15:00,100 - [_FL_] fightId=9997 ChefeInedito breed : 9999 [924] isControlledByAI=true", suppress_callbacks=True)
+    fs_u.process_line("INFO 15:15:01,000 - [Registro de Lutas] HeroT lança Espada Celeste.", suppress_callbacks=True)
+    fs_u.process_line("INFO 15:15:01,010 - [Registro de Lutas] MobSala: -45.000 PV (Ar)", suppress_callbacks=True)
+    fs_u.process_line("INFO 15:15:01,020 - [Registro de Lutas] ChefeInedito: -35.000 PV (Ar)", suppress_callbacks=True)
+    su = fs_u.snapshot()
+    assert su["fight_meta"]["main_enemy"] == "ChefeInedito", f"Mobs repetidos venceram chefe único: {su['fight_meta']}"
+
     print("[PASS] 7. Motor Etapa 1 (Elementos %/Origens Guia 1.93/BUG-005..008) + SQLite historico_combates (limite 100) OK")
 
 
