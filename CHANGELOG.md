@@ -1,6 +1,19 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.3`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.4`).
+
+## [2.0.0.4] - 2026-12-04
+
+### Melhorado
+* **Dashboard em tela maximizada (`dashboard_combates.py`):** a Dashboard agora abre maximizada (`--start-maximized` + `SW_MAXIMIZE` via Win32) em vez de janela reduzida; clicar em **Dashboard** novamente enquanto ela já está aberta traz a janela de volta ao foco maximizada.
+* **Overlays por baixo da Dashboard (`Wakfu Damage Meter.py` + `modo_monoconta.py`):** enquanto a janela da Dashboard estiver em primeiro plano, o Modo Padrão, o Modo Foco, a Barra Lateral de Equipe e as Configurações rebaixam automaticamente (`-topmost=False`) para nunca cobrir os botões da Dashboard, retornando ao topo assim que você voltar ao jogo ou fechar a Dashboard.
+
+### Corrigido
+* **Seleção de título e ícones de Chefe (`Wakfu Damage Meter.py` + `historico_combates.py`):**
+  * Chefes Supremos e Chefes de Calabouço agora têm prioridade absoluta no título do combate (adds repetidos somando mais dano nunca mais roubam o título do Chefe), com desempate inteligente por **dano médio por exemplar** (`dano / qtd_exemplares`) para proteger também chefes inéditos fora do catálogo.
+  * Catálogo offline PT-BR de Chefes ampliado com mais de **45 novos chefes oficiais** até o Wakfu `1.94` (incluindo *Patife*, *Lin Shi*, *Mihmol*, *Telob*, *Potofeu*, *Chão Mole*, *Hagën-Glass*, *Piktus*, *Flaxhid*, *Viktoria Franz Kenstein*, *Koko, o Nutt*, *Scorpisoteio*, *Crustacérebro*, *Khaang*, *Convolvula* e *Ignemikhal*).
+
+---
 
 ## [2.0.0.3] - 2026-12-04
 
