@@ -440,6 +440,14 @@ def build_combat_record_from_snapshot(
     title = str(meta_in.get("main_enemy") or "").strip() or (
         enemies_list[0] if enemies_list else ("Combate PvP" if fight_type == "PvP" else "Combate")
     )
+    # Garante que Chefe Supremo / Chefe de Calabouço presente na luta sempre prevaleça no título
+    if classify_boss_kind(title=title) is None and enemies_list:
+        ult_match = next((e for e in enemies_list if classify_boss_kind(title=e) == "ultimate"), None)
+        dng_match = next((e for e in enemies_list if classify_boss_kind(title=e) == "dungeon"), None)
+        if ult_match:
+            title = ult_match
+        elif dng_match:
+            title = dng_match
 
     total_damage = 0
     total_healing = 0

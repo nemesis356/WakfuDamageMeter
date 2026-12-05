@@ -40,6 +40,7 @@ from historico_combates import (
     CombatHistoryStore,
     HISTORY_DB_FILENAME,
     build_combat_record_from_snapshot,
+    classify_boss_kind,
     load_dashboard_prefs,
     should_ignore_record,
 )
@@ -461,6 +462,7 @@ class FightState:
             self.current_combatants = set()
             self.enemy_entities = set()
             self.initial_enemies = set()
+            self.initial_enemy_ids = defaultdict(set)
             self.summon_owner = {}
             self.tag_owner = {}
             self.self_owned_carriers = defaultdict(list)
@@ -566,16 +568,48 @@ class FightState:
             key=lambda it: (-it[1], it[0]),
         )
         initial_alive = self.initial_enemies & self.enemy_entities
-        initial_ranked = [(name, dmg) for name, dmg in enemies_ranked if name in initial_alive]
-        if initial_ranked:
+        enemy_counts = {
+            name: max(1, len(ids)) for name, ids in self.initial_enemy_ids.items()
+        }
+
+        def _per_unit_key(item):
+            name, dmg = item
+            cnt = enemy_counts.get(name, 1)
+            return (-(dmg / cnt), -dmg, name)
+
+        # 1. Prioridade absoluta: Chefe Supremo > Chefe de Calabouço (nunca deixa adds roubarem o título do Chefe)
+        all_enemy_candidates = list(dict.fromkeys(
+            [name for name, _ in enemies_ranked]
+            + sorted(initial_alive)
+            + sorted(self.enemy_entities)
+        ))
+        boss_ult = [n for n in all_enemy_candidates if classify_boss_kind(title=n) == "ultimate"]
+        boss_dng = [n for n in all_enemy_candidates if classify_boss_kind(title=n) == "dungeon"]
+
+        initial_ranked = sorted(
+            ((name, dmg) for name, dmg in enemies_ranked if name in initial_alive),
+            key=_per_unit_key,
+        )
+        enemies_ranked_per_unit = sorted(enemies_ranked, key=_per_unit_key)
+
+        if boss_ult:
+            boss_ult.sort(key=lambda n: _per_unit_key((n, self.enemy_damage_taken.get(n, 0))))
+            main_enemy = boss_ult[0]
+            enemies_list = [main_enemy] + [n for n in all_enemy_candidates if n != main_enemy]
+        elif boss_dng:
+            boss_dng.sort(key=lambda n: _per_unit_key((n, self.enemy_damage_taken.get(n, 0))))
+            main_enemy = boss_dng[0]
+            enemies_list = [main_enemy] + [n for n in all_enemy_candidates if n != main_enemy]
+        elif initial_ranked:
+            # 2. Fallback inteligente: maior dano médio por exemplar (1 Chefe com 40k PV vence 3 mobs de 15k = 45k)
             main_enemy = initial_ranked[0][0]
             enemies_list = [name for name, _ in enemies_ranked]
-        elif enemies_ranked:
-            main_enemy = enemies_ranked[0][0]
+        elif enemies_ranked_per_unit:
+            main_enemy = enemies_ranked_per_unit[0][0]
             enemies_list = [name for name, _ in enemies_ranked]
         elif initial_alive:
             enemies_list = sorted(self.enemy_entities)
-            main_enemy = sorted(initial_alive)[0]
+            main_enemy = sorted(initial_alive, key=lambda n: (enemy_counts.get(n, 1), n))[0]
         elif self.enemy_entities:
             enemies_list = sorted(self.enemy_entities)
             main_enemy = enemies_list[0]
@@ -939,6 +973,8 @@ class FightState:
                             self.enemy_entities.add(name)
                             if not self.combat_phase_started:
                                 self.initial_enemies.add(name)
+                                if fighter_id:
+                                    self.initial_enemy_ids[name].add(fighter_id.strip())
                             if self.is_ai_controlled.get(name) is not False:
                                 self.is_ai_controlled[name] = True
                     else:
