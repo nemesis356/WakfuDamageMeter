@@ -1,6 +1,16 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.4`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.5`).
+
+## [2.0.0.5] - 2026-12-04
+
+### Adicionado
+* **Botão `Verificar atualizações` em Configurações (`janela_configuracoes.py`):** permite verificar e instalar novas versões a qualquer momento sem precisar fechar e reabrir o aplicativo, exibindo feedback imediato logo abaixo do botão.
+
+### Melhorado
+* **Auto-updater instantâneo sem cache CDN (`Wakfu Damage Meter.py`):** consulta primeiro a API em tempo real do GitHub (eliminando o atraso de 3 a 5 minutos do cache CDN após o lançamento), mantendo `raw.githubusercontent.com` como fallback automático e exibindo o diálogo de confirmação sempre acima da janela de Configurações.
+
+---
 
 ## [2.0.0.4] - 2026-12-04
 
