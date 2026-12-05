@@ -44,9 +44,10 @@ from historico_combates import (
     should_ignore_record,
 )
 try:
-    from dashboard_combates import launch_dashboard_subprocess
+    from dashboard_combates import launch_dashboard_subprocess, focus_existing_dashboard_window
 except Exception:
     launch_dashboard_subprocess = None
+    focus_existing_dashboard_window = None
 
 # ============================== CONFIG E CORES ==============================
 
@@ -2508,6 +2509,7 @@ class OverlayApp:
         self._last_display_order = None
         self._last_saved_config_json = None
         self._topmost_tick = 0
+        self._overlays_yielded_to_dashboard = False
         self.clickthrough = False
 
         self.view_last_fight = False
@@ -2877,11 +2879,84 @@ class OverlayApp:
         except Exception:
             pass
 
+    def _is_dashboard_foreground(self) -> bool:
+        """Retorna True quando a janela da própria Dashboard está aberta e em primeiro plano."""
+        proc = getattr(self, "_dashboard_proc", None)
+        if proc is None or proc.poll() is not None:
+            return False
+        if sys.platform != "win32":
+            return False
+        try:
+            user32 = ctypes.windll.user32
+            user32.GetForegroundWindow.argtypes = []
+            user32.GetForegroundWindow.restype = ctypes.c_void_p
+            user32.GetClassNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+            user32.GetClassNameW.restype = ctypes.c_int
+            user32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+            user32.GetWindowTextW.restype = ctypes.c_int
+
+            fg = user32.GetForegroundWindow()
+            if not fg:
+                return False
+            cls_buf = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(fg, cls_buf, 64)
+            if cls_buf.value != "Chrome_WidgetWin_1":
+                return False
+            txt_buf = ctypes.create_unicode_buffer(128)
+            user32.GetWindowTextW(fg, txt_buf, 128)
+            title = (txt_buf.value or "").strip()
+            return title == "Dashboard" or title.startswith("Dashboard —") or title.startswith("Dashboard -")
+        except Exception:
+            return False
+
+    def _apply_overlays_topmost(self, enabled: bool):
+        """Ativa ou rebaixa o topmost das janelas do aplicativo (ex.: para ficarem sob a Dashboard)."""
+        flag = bool(enabled)
+        self._overlays_yielded_to_dashboard = not flag
+        is_mono_mode = (self.display_mode == "monoconta" and self.mono_overlay is not None)
+
+        for win in (self.bg_window, self.root, self.details_bg, self.details_root):
+            try:
+                win.attributes("-topmost", flag)
+                if not flag:
+                    win.lower()
+            except Exception:
+                pass
+
+        if flag and not is_mono_mode:
+            try:
+                self.bg_window.lift()
+                self.root.lift()
+                if self.show_details:
+                    self.details_bg.lift()
+                    self.details_root.lift()
+            except Exception:
+                pass
+
+        if self.mono_overlay is not None:
+            try:
+                self.mono_overlay.set_topmost(flag)
+            except Exception:
+                pass
+
+        if hasattr(self, "settings_window") and self.settings_window:
+            try:
+                if self.settings_window.winfo_exists():
+                    self.settings_window.attributes("-topmost", flag)
+                    if flag:
+                        self.settings_window.lift()
+                    else:
+                        self.settings_window.lower()
+            except Exception:
+                pass
+
     def _open_dashboard(self):
         if launch_dashboard_subprocess is None:
             return
         proc = getattr(self, "_dashboard_proc", None)
         if proc is not None and proc.poll() is None:
+            if focus_existing_dashboard_window is not None:
+                focus_existing_dashboard_window()
             return
         db_path = os.path.join(BASE_DIR, HISTORY_DB_FILENAME)
         self._dashboard_proc = launch_dashboard_subprocess(BASE_DIR, db_path, self._config_path())
@@ -3552,10 +3627,17 @@ del "%~f0"
             self._topmost_tick = (self._topmost_tick + 1) % 4
             is_mono_mode = (self.display_mode == "monoconta" and self.mono_overlay is not None)
 
+            dash_fg = self._is_dashboard_foreground()
+            if dash_fg:
+                if not self._overlays_yielded_to_dashboard:
+                    self._apply_overlays_topmost(False)
+            elif self._overlays_yielded_to_dashboard:
+                self._apply_overlays_topmost(True)
+
             any_popup_open = bool(getattr(self, "_popup_menu_open", False)) or (
                 self.mono_overlay is not None and self.mono_overlay.is_popup_open()
             )
-            if not self.clickthrough and not self._modal_dialog_open and not any_popup_open and self._topmost_tick == 0:
+            if not dash_fg and not self.clickthrough and not self._modal_dialog_open and not any_popup_open and self._topmost_tick == 0:
                 if is_mono_mode:
                     self.mono_overlay.lift_topmost()
                 else:

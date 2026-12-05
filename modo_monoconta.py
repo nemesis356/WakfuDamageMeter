@@ -823,6 +823,7 @@ class VerticalPartyRailOverlay:
         self.window.config(bg=MONO_CHROMA_KEY)
         if not self._use_layered:
             self.window.attributes("-transparentcolor", MONO_CHROMA_KEY)
+        self._topmost_enabled = True
         self.window.attributes("-topmost", True)
         self.window.withdraw()
 
@@ -1076,8 +1077,20 @@ class VerticalPartyRailOverlay:
             except Exception:
                 pass
 
+    def set_topmost(self, enabled: bool):
+        self._topmost_enabled = bool(enabled)
+        if self._win_mapped:
+            try:
+                self.window.attributes("-topmost", self._topmost_enabled)
+                if self._topmost_enabled:
+                    self.window.lift()
+                else:
+                    self.window.lower()
+            except Exception:
+                pass
+
     def lift_topmost(self):
-        if self._win_mapped and not self.clickthrough:
+        if self._win_mapped and self._topmost_enabled and not self.clickthrough:
             try:
                 self.window.attributes("-topmost", True)
                 self.window.lift()
@@ -1095,8 +1108,11 @@ class VerticalPartyRailOverlay:
         self.window.update_idletasks()
         if self._set_taskbar_visibility:
             self._set_taskbar_visibility(self.window, show=False)
-        self.window.attributes("-topmost", True)
-        self.window.lift()
+        self.window.attributes("-topmost", self._topmost_enabled)
+        if self._topmost_enabled:
+            self.window.lift()
+        else:
+            self.window.lower()
         self.set_clickthrough(self.clickthrough)
 
     def _hide_immediately(self):
@@ -1562,6 +1578,7 @@ class MonoAccountOverlay:
 
         self.visible = False
         self.clickthrough = False
+        self._topmost_enabled = True
         self.target_char_pref = ""
         self.auto_switch_enabled = bool(initial_auto_switch)
         self.hero_chars = {str(c).strip() for c in (initial_hero_chars or ()) if str(c).strip()}
@@ -2454,8 +2471,11 @@ class MonoAccountOverlay:
         self.window.update_idletasks()
         if self._set_taskbar_visibility:
             self._set_taskbar_visibility(self.window, show=False)
-        self.window.attributes("-topmost", True)
-        self.window.lift()
+        self.window.attributes("-topmost", self._topmost_enabled)
+        if self._topmost_enabled:
+            self.window.lift()
+        else:
+            self.window.lower()
         self.set_clickthrough(self.clickthrough)
         if self.party_rail is not None:
             self.party_rail.set_parent_visible(True)
@@ -2507,8 +2527,22 @@ class MonoAccountOverlay:
             self._set_taskbar_visibility(self.window, show=False)
         self.window.withdraw()
 
+    def set_topmost(self, enabled: bool):
+        self._topmost_enabled = bool(enabled)
+        if self.visible:
+            try:
+                self.window.attributes("-topmost", self._topmost_enabled)
+                if self._topmost_enabled:
+                    self.window.lift()
+                else:
+                    self.window.lower()
+            except Exception:
+                pass
+        if hasattr(self, "party_rail") and self.party_rail is not None:
+            self.party_rail.set_topmost(self._topmost_enabled)
+
     def lift_topmost(self):
-        if self.visible and not self.clickthrough and not self.is_popup_open():
+        if self.visible and self._topmost_enabled and not self.clickthrough and not self.is_popup_open():
             try:
                 self.window.attributes("-topmost", True)
                 self.window.lift()
