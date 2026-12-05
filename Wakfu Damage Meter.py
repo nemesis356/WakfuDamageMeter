@@ -53,7 +53,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.0.5"
+APP_VERSION = "2.0.0.6"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
@@ -215,13 +215,12 @@ def _extract_damage_element(tag_list, skill_name: str = None) -> str:
             found.append(norm)
     if not found:
         return "Neutro"
-    # BUG-009: Feitiços explicitamente de Luz (ex.: Lúmen da Beléfone 1.94) são logados como (Luz) (<elemento base>)
-    if "Luz" in found and (
-        skill_name in LIGHT_ELEMENT_SKILLS
-        or any(str(t).strip() in LIGHT_ELEMENT_SKILLS for t in tag_list)
-    ):
+    # No Wakfu, todo dano de Luz/Cromático (feitiços de Luz, passivos e sublimações como
+    # Lúmen, Drosera, Canino, Força Sábia, Contra-Ataque, Flamejante, Propagação,
+    # Hemofilia e Distorção) é logado como (Luz) (<elemento da maior maestria>).
+    # Prioriza "Luz" para refletir o elemento real sem contabilizar Terra/Fogo inexistentes.
+    if "Luz" in found:
         return "Luz"
-    # Quando o log traz (Luz) (Fogo) (ex.: Huppermago/Hemofilia), prioriza o elemento base
     for elem in found:
         if elem in PRIMARY_ELEMENTS:
             return elem
@@ -319,7 +318,7 @@ INDEPENDENT_TRIGGER_TAGS = frozenset({
     "Arma de Luz", "Represália", "Casco", "Pegando Fogo", "Aura de Chamas",
     "Arrogância", "Loucura Vampírica", "Espinhos",
     # Estados indiretos / venenos / sangramentos / queimaduras (Guia 1.93)
-    "Hemorragia", "Hemofilia", "Flamejante", "Conflagração", "Toxinas", "Tetatoxina",
+    "Hemorragia", "Hemofilia", "Flamejante", "Toxinas", "Tetatoxina",
     "Amaldiçoado", "Intoxicado", "Fratura", "Gangrena", "Escudo Magma",
     "Gãodra", "Gaodra", "Lúmen", "Lumen",
     "Glifo Hidrólise", "Glifo de Hidrólise", "Glifo Nogdra",
@@ -356,8 +355,31 @@ REFLECT_DAMAGE_TAGS = frozenset({
     "Contra-Ataque", "Contra-ataque", "Casco", "Represália", "Espinhos", "Postura de Contra-ataque"
 })
 STICKY_OWNER_EFFECTS = frozenset({"Tetatoxina"})
-UNTAGGED_TARGET_DOTS = frozenset({"Conflagração"})
-ENVIRONMENTAL_DAMAGE_TAGS = frozenset({"Artefato de Stasis"})
+UNTAGGED_TARGET_DOTS = frozenset()
+# Dano ambiental / Bônus de turno do Wakfu (não pertencem à build do personagem e são descartados)
+ENVIRONMENTAL_DAMAGE_TAGS = frozenset({"Artefato de Stasis", "Conflagração"})
+IGNORED_UNTAGGED_DOTS = frozenset({"Conflagração"})
+IGNORED_TURN_BONUS_SPELLS = frozenset({"Braseiro"})
+# Estados/efeitos exclusivos de uma única classe no Wakfu (evita sequestro entre turnos por last_turn_owner)
+CLASS_EXCLUSIVE_TAGS = {
+    # Sram ("4")
+    "Hemofilia": "4",
+    "Hemorragia": "4",
+    # Kilorf / Ouginak ("15")
+    "Força Sábia": "15",
+    "Canino": "15",
+    "Glifo Canino": "15",
+    "Briga Feia": "15",
+    "Faro": "15",
+    # Beléfone ("20")
+    "Gãodra": "20",
+    "Gaodra": "20",
+    "Lúmen": "20",
+    "Lumen": "20",
+    "Glifo Hidrólise": "20",
+    "Glifo de Hidrólise": "20",
+    "Glifo Nogdra": "20",
+}
 BLOCK_RE = re.compile(r"^(?P<who>.+?):\s*[\d.]+\s*Bloqueio\b")
 LEAVE_BATTLE_RE = re.compile(r"^(?P<who>.+?) abandonou a batalha!\s*$")
 OWNED_OBJECT_RE = re.compile(r"^\[(?P<owner>.+?)\]\s+(?P<obj>.+)$")
@@ -469,6 +491,7 @@ class FightState:
             self.tag_owner = {}
             self.self_owned_carriers = defaultdict(list)
             self.pending_untagged_dots = defaultdict(list)
+            self.pending_ignored_untagged_dots = defaultdict(list)
             self.active_aoe_effect = {}
             self.last_blocker = None
             self.last_damaged = None
@@ -1213,6 +1236,17 @@ class FightState:
                             break
                         elif tag_name in self.tag_owner:
                             caster = self.tag_owner[tag_name]
+                            expected_breed = CLASS_EXCLUSIVE_TAGS.get(tag_name)
+                            if expected_breed:
+                                resolved_owner = self._resolve_caster_owner(caster)
+                                if self.character_class.get(resolved_owner) != expected_breed:
+                                    cls_owner = (
+                                        (self.tag_owner.get("Hemorragia") if tag_name == "Hemofilia" else None)
+                                        or self._find_class_owner(expected_breed)
+                                    )
+                                    if cls_owner:
+                                        caster = cls_owner
+                                        self._safe_assign_tag(tag_name, cls_owner)
                             same_active_cast = (
                                 bool(self.last_cast_spell)
                                 and self._resolve_caster_owner(caster) == self.current_caster
@@ -1220,12 +1254,16 @@ class FightState:
                             if not same_active_cast or tag_name in INDEPENDENT_TRIGGER_TAGS:
                                 matched_skill = tag_name
                             break
-                        elif tag_name == "Hemofilia":
-                            sram = self.tag_owner.get("Hemorragia") or self._find_class_owner("4")
-                            if sram:
-                                caster = sram
-                                self._safe_assign_tag("Hemofilia", sram)
-                                matched_skill = "Hemofilia"
+                        elif tag_name in CLASS_EXCLUSIVE_TAGS:
+                            expected_breed = CLASS_EXCLUSIVE_TAGS[tag_name]
+                            cls_owner = (
+                                (self.tag_owner.get("Hemorragia") if tag_name == "Hemofilia" else None)
+                                or self._find_class_owner(expected_breed)
+                            )
+                            if cls_owner:
+                                caster = cls_owner
+                                self._safe_assign_tag(tag_name, cls_owner)
+                                matched_skill = tag_name
                                 break
                         elif tag_name in STICKY_OWNER_EFFECTS:
                             if self.current_caster:
@@ -1233,6 +1271,11 @@ class FightState:
                             matched_skill = tag_name
                             break
 
+                is_ally_direct_cast_in_progress = (
+                    bool(self.last_cast_spell)
+                    and bool(self.current_caster)
+                    and self._is_player_entity(self.current_caster)
+                )
                 if (
                     sign == "-"
                     and not is_ally_target
@@ -1240,6 +1283,14 @@ class FightState:
                     and "Luz" in tag_list
                     and "Neutro" not in tag_list
                 ):
+                    if not is_ally_direct_cast_in_progress and self.pending_ignored_untagged_dots.get(target):
+                        ign_q = self.pending_ignored_untagged_dots[target]
+                        ign_q.pop(0)
+                        if not ign_q:
+                            self.pending_ignored_untagged_dots.pop(target, None)
+                        self.last_update_ts = time.time()
+                        self.version += 1
+                        return
                     resolved_c = self._resolve_caster_owner(caster) if caster else None
                     if not resolved_c or not self._is_player_entity(resolved_c):
                         pending_owners = self.pending_untagged_dots.get(target)
@@ -1479,6 +1530,11 @@ class FightState:
                 target_name = status_m.group("target").strip()
                 effect = status_m.group("effect").strip()
 
+                if effect in IGNORED_UNTAGGED_DOTS:
+                    if not self._is_player_entity(target_name):
+                        self.pending_ignored_untagged_dots[target_name].append(effect)
+                    return
+
                 if effect in ROUBLARD_BOMBS or target_name in ROUBLARD_BOMBS:
                     roub = self._find_class_owner("13")
                     if roub:
@@ -1512,6 +1568,7 @@ class FightState:
                 target_ally_owner = self.summon_owner.get(target_name) or (
                     target_name if self._is_player_entity(target_name) else None
                 )
+                existing_tag_owner = self.tag_owner.get(effect)
                 if target_ally_owner and target_name == self.last_damaged_ally:
                     base_caster = target_ally_owner
                 elif self.current_caster and self._is_player_entity(self.current_caster):
@@ -1520,10 +1577,28 @@ class FightState:
                     base_caster = target_ally_owner
                 elif self.current_caster:
                     base_caster = self.current_caster
+                elif existing_tag_owner and self._is_player_entity(existing_tag_owner):
+                    # Entre turnos (current_caster is None), reaplicações de DoTs/estados em inimigos
+                    # não devem ser roubadas por self.last_turn_owner (outro aliado que encerrou o turno).
+                    base_caster = existing_tag_owner
                 elif self.last_turn_owner and self._is_player_entity(self.last_turn_owner):
                     base_caster = self.last_turn_owner
                 else:
                     base_caster = None
+
+                expected_breed = CLASS_EXCLUSIVE_TAGS.get(effect)
+                if expected_breed:
+                    resolved_base = self._resolve_caster_owner(base_caster) if base_caster else None
+                    if not resolved_base or self.character_class.get(resolved_base) != expected_breed:
+                        if existing_tag_owner and self.character_class.get(self._resolve_caster_owner(existing_tag_owner)) == expected_breed:
+                            base_caster = existing_tag_owner
+                        else:
+                            cls_owner = (
+                                (self.tag_owner.get("Hemorragia") if effect == "Hemofilia" else None)
+                                or self._find_class_owner(expected_breed)
+                            )
+                            if cls_owner:
+                                base_caster = cls_owner
 
                 if base_caster:
                     owner_caster = self._resolve_caster_owner(base_caster)
@@ -1556,13 +1631,15 @@ class FightState:
                 caster = self._resolve_caster_owner(raw_caster)
                 spell = cast_m.group("spell").strip() if cast_m else "Ataque com Arma"
                 is_crit_cast = bool(cast_m.group("crit") if cast_m else weapon_m.group("crit"))
-                self.last_cast_spell = spell
-                self.last_cast_is_crit = is_crit_cast
-                self._cast_seq += 1
+                is_ignored_turn_bonus = spell in IGNORED_TURN_BONUS_SPELLS
+                self.last_cast_spell = None if is_ignored_turn_bonus else spell
+                self.last_cast_is_crit = False if is_ignored_turn_bonus else is_crit_cast
+                if not is_ignored_turn_bonus:
+                    self._cast_seq += 1
                 self.active_raw_caster = raw_caster
                 self._last_hit_ctx = None
 
-                if self._is_player_entity(caster):
+                if self._is_player_entity(caster) and not is_ignored_turn_bonus:
                     self.casts_total[caster] += 1
                     self.skill_casts_total[caster][spell] += 1
                     if is_crit_cast:
@@ -1589,7 +1666,8 @@ class FightState:
                     if self._is_player_entity(caster) or self.is_ai_controlled.get(caster) is not True:
                         self.active_turn_actor = caster
                         self.active_turn_actor_seq += 1
-                self._safe_assign_tag(spell, caster)
+                if not is_ignored_turn_bonus:
+                    self._safe_assign_tag(spell, caster)
                 self.version += 1
                 return
 
@@ -1631,6 +1709,11 @@ class FightState:
                     pending_owners.pop(0)
                     if not pending_owners:
                         self.pending_untagged_dots.pop(who, None)
+                ign_q = self.pending_ignored_untagged_dots.get(who)
+                if ign_q:
+                    ign_q.pop(0)
+                    if not ign_q:
+                        self.pending_ignored_untagged_dots.pop(who, None)
                 return
 
             block_m = BLOCK_RE.match(content) if " Bloqueio" in content else None
@@ -4138,7 +4221,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_5")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_6")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

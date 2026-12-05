@@ -534,8 +534,8 @@ def test_historico_combates(wdm):
     fs.process_line("INFO 14:01:30,000 - [FIGHT] End fight with id 7777", suppress_callbacks=True)
 
     snap = fs.snapshot()
-    # Valida invariantes no FightState
-    assert snap["element_damage"]["HeroSram"] == {"Ar": 17000, "Fogo": 3000}, f"Elementos incorretos: {snap['element_damage']}"
+    # Valida invariantes no FightState (Hemorragia com (Luz) (Fogo) contabiliza em Luz)
+    assert snap["element_damage"]["HeroSram"] == {"Ar": 17000, "Luz": 3000}, f"Elementos incorretos: {snap['element_damage']}"
     assert snap["origin_damage"]["HeroSram"] == {"direto": 12000, "invocacoes": 5000, "indireto": 3000}, f"Origens incorretas: {snap['origin_damage']}"
     assert snap["origin_damage"]["HeroRoub"]["indireto"] == 10000 and snap["origin_damage"]["HeroRoub"]["invocacoes"] == 0
     assert snap["origin_damage"]["HeroSteam"]["indireto"] == 6000 and snap["origin_damage"]["HeroSteam"]["invocacoes"] == 0
@@ -570,7 +570,7 @@ def test_historico_combates(wdm):
         assert names_db == ["HeroSram", "HeroRoub", "HeroSteam"], f"Monstro inimigo vazou ou ordem errada: {names_db}"
         assert "Tortumulto" not in names_db and "Torre" not in names_db
         sram_db = full["combatants"][0]
-        assert sram_db["element_pcts"] == {"Ar": 85, "Fogo": 15}
+        assert sram_db["element_pcts"] == {"Ar": 85, "Luz": 15}
         assert sum(sram_db["element_pcts"].values()) == 100
         assert [b["pct"] for b in sram_db["element_badges"]] == [85, 15]
 
@@ -656,9 +656,58 @@ def test_historico_combates(wdm):
     assert sg["origin_damage"]["HeroRoub2"] == {"direto": 3000, "invocacoes": 0, "indireto": 800}, f"Ladino Retorno da Adaga incorreto: {sg['origin_damage']['HeroRoub2']}"
     assert sg["origin_damage"]["HeroBel"] == {"direto": 25000, "invocacoes": 0, "indireto": 25000}, f"Beléfone 1.94 incorreto: {sg['origin_damage']['HeroBel']}"
     assert sg["skill_damage"]["HeroBel"][1].get("Lúmen") == 4500, f"Lúmen não atribuído ao Beléfone: {sg['skill_damage']['HeroBel']}"
-    # Regressão BUG-009: Lúmen logado como (Luz) (Água) (Lúmen) deve contar em Luz (e Distorção Xelor continua em Fogo)
+    # Regressão BUG-009 / Luz cromática: qualquer golpe logado com (Luz) (<elem base>) contabiliza em Luz
     assert sg["element_damage"]["HeroBel"].get("Luz") == 4500, f"BUG-009: Lúmen deve contar em Luz: {sg['element_damage']['HeroBel']}"
-    assert sg["element_damage"]["HeroXel"].get("Fogo") == 5000, f"Xelor (Luz) (Fogo) deve permanecer em Fogo: {sg['element_damage']['HeroXel']}"
+    assert sg["element_damage"]["HeroXel"].get("Luz") == 5000, f"Xelor (Luz) (Fogo) deve contar em Luz: {sg['element_damage']['HeroXel']}"
+    assert sg["element_damage"]["HeroXel"].get("Fogo", 0) == 0, f"Xelor não deve inventar dano de Fogo em golpes (Luz) (Fogo): {sg['element_damage']['HeroXel']}"
+
+    # Regressão Kilorf + Eniripsa:
+    # (1) Força Sábia disparada no início do turno do inimigo logo após TURN_END_RE do Eniripsa
+    #     NUNCA deve ser roubada pelo Eniripsa (nem na 1ª ocorrência, nem em reaplicações).
+    # (2) Dano cromático (Luz) (Terra) de Canino/Força Sábia/Contra-Ataque contabiliza em Luz (Terra == 0).
+    # (3) Ícone de Fratura usa override por classe: Kilorf (15) -> sp_6269.png, Zobal (14) -> sp_3303.png.
+    fs_ki = wdm.FightState()
+    fs_ki.process_line("INFO 15:20:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:00,100 - [_FL_] fightId=9996 HeroEni breed : 7 [401] isControlledByAI=false", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:00,100 - [_FL_] fightId=9996 HeroKilorf breed : 15 [402] isControlledByAI=false", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:00,100 - [_FL_] fightId=9996 MobBlop breed : 4778 [950] isControlledByAI=true", suppress_callbacks=True)
+    # Turno 1 Eniripsa termina sem dar dano; imediatamente no início do turno do inimigo dispara Força Sábia (1ª vez)
+    fs_ki.process_line("INFO 15:20:01,000 - [Registro de Lutas] HeroEni lança Revitalização.", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:01,500 - [Registro de Lutas] 60 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:02,000 - [Registro de Lutas] MobBlop: Força Sábia (+31 Nv.)", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:02,010 - [Registro de Lutas] MobBlop: -1.058 PV (Luz) (Terra) (Canino)", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:02,020 - [Registro de Lutas] MobBlop: -669 PV (Luz) (Terra) (Força Sábia)", suppress_callbacks=True)
+    # Kilorf usa Quebra-Osso (Ar -> aplica Fratura) e Cutilada (Água)
+    fs_ki.process_line("INFO 15:20:05,000 - [Registro de Lutas] HeroKilorf lança Quebra-Osso.", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:05,010 - [Registro de Lutas] MobBlop: Fratura (Nív. 45)", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:05,500 - [Registro de Lutas] HeroKilorf lança Cutilada.", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:05,510 - [Registro de Lutas] MobBlop: -700 PV (Água)", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:06,000 - [Registro de Lutas] 50 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    # Eniripsa joga de novo e encerra turno -> reaplicação de Força Sábia + Fratura no turno do inimigo
+    fs_ki.process_line("INFO 15:20:07,000 - [Registro de Lutas] HeroEni lança Repulsão.", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:07,500 - [Registro de Lutas] 70 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:08,000 - [Registro de Lutas] MobBlop: Força Sábia (+31 Nv.)", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:08,010 - [Registro de Lutas] MobBlop: -1.358 PV (Luz) (Terra) (Força Sábia)", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:08,020 - [Registro de Lutas] MobBlop: -600 PV (Ar) (Fratura)", suppress_callbacks=True)
+    # Bônus de turno Braseiro -> Conflagração (não pertence à build do personagem e DEVE ser descartado
+    # mesmo após TURN_END_RE, sem virar skill nem contaminar dano/casts/elementos)
+    fs_ki.process_line("INFO 15:20:09,000 - [Registro de Lutas] HeroKilorf lança Braseiro.", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:09,010 - [Registro de Lutas] MobBlop: Conflagração (Nív. 155)", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:09,500 - [Registro de Lutas] 55 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+    fs_ki.process_line("INFO 15:20:10,000 - [Registro de Lutas] MobBlop: -1.095 PV (Luz) (Terra)", suppress_callbacks=True)
+    ski = fs_ki.snapshot()
+    assert sum((ski["damage"].get("HeroEni") or {}).values()) == 0, f"Eniripsa roubou Força Sábia do Kilorf: {ski['damage']}"
+    assert sum((ski["damage"].get("HeroKilorf") or {}).values()) == 4385, f"Dano do Kilorf incorreto (Conflagração vazou?): {ski['damage']}"
+    assert ski["element_damage"]["HeroKilorf"] == {"Luz": 3085, "Água": 700, "Ar": 600}, f"Elementos do Kilorf incorretos: {ski['element_damage']}"
+    assert ski["element_damage"]["HeroKilorf"].get("Terra", 0) == 0, "Dano (Luz) (Terra) não deve contar como Terra!"
+    all_ki_skills = {sk for t in ski["skill_damage"].get("HeroKilorf", {}).values() for sk in t}
+    assert "Conflagração" not in all_ki_skills and "Braseiro" not in all_ki_skills and "Efeito Indireto" not in all_ki_skills, f"Bônus de turno vazou para skills: {all_ki_skills}"
+    assert ski["casts_total"].get("HeroKilorf") == 2, f"Braseiro não deve contar em casts_total: {ski['casts_total']}"
+
+    import modo_monoconta as _mm_ic
+    _ic_mgr = _mm_ic.SkillIconManager(REPO_DIR)
+    assert os.path.basename(_ic_mgr.find_icon_path("Fratura", breed_id="15") or "") == "sp_6269.png", "Fratura (Kilorf) deve usar sp_6269.png"
+    assert os.path.basename(_ic_mgr.find_icon_path("Fratura", breed_id="14") or "") == "sp_3303.png", "Fratura (Zobal) deve usar sp_3303.png"
 
     # Regressão BUG-005 (Glifo Hidrólise não roubado por outro aliado) + BUG-006 (ícone Intoxicado) + BUG-007 (main_enemy prioriza chefe inicial sobre Rocha) + BUG-011 (Glifo Nogdra)
     with open(os.path.join(REPO_DIR, "skill_icons.json"), "r", encoding="utf-8") as f:

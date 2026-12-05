@@ -1,6 +1,16 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.5`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.6`).
+
+## [2.0.0.6] - 2026-12-05
+
+### Corrigido
+* **Atribuição de estados entre turnos (`Wakfu Damage Meter.py`):** protegidos os estados reaplicados no início do turno inimigo (ex.: `Força Sábia` do Kilorf) contra sequestro por `last_turn_owner` de outro aliado (ex.: Eniripsa encerrando o turno logo antes), adicionando também validação por classe exclusiva (`CLASS_EXCLUSIVE_TAGS` para Kilorf, Sram e Beléfone).
+* **Classificação do elemento `Luz` (`Wakfu Damage Meter.py`):** golpes logados pelo Wakfu no formato `(Luz) (<elemento da maior maestria>)` (como `Canino`, `Força Sábia`, `Contra-Ataque`, `Flamejante`, `Propagação`, `Drosera`, `Lúmen`, `Hemofilia` e `Distorção`) agora contabilizam sempre em **`Luz`**, evitando reportar percentuais inexistentes de `Terra`/`Fogo` em builds que não usam esses elementos.
+* **Descarte de dano de bônus de turno (`Wakfu Damage Meter.py`):** o bônus de turno **`Braseiro`** e o estado **`Conflagração`** (provenientes da Linha do Tempo do Wakfu, e não da build do personagem) agora são interceptados e descartados completamente, preservando a precisão do dano, dos elementos e da contagem de lançamentos/críticos da build.
+* **Ícone de `Fratura` para Kilorf (`skill_icons.json`):** adicionado override por classe em `_class_overrides` separando `Fratura` do **Kilorf** (`15` → `sp_6269.png`, ícone de *Quebra-Osso*) de `Fratura` do **Zobal** (`14` → `sp_3303.png`).
+
+---
 
 ## [2.0.0.5] - 2026-12-04
 

@@ -1,5 +1,5 @@
 {
-  "_comentario": "Mapeamento oficial Wakfu 1.94 PT-BR (19 classes + inatos ativos + comuns + invocações/bombas/armadilhas + estados de dano indireto + sublimações). Extraído e auditado de i18n_pt.jar, 66.jar e 67.jar.",
+  "_comentario": "Mapeamento Wakfu 1.94 PT-BR (19 classes + inatos ativos + comuns + invocações/bombas/armadilhas + estados de dano indireto + sublimações). Ícones comunitários via Vertylo/wakassets.",
   "_versao_wakfu": "1.94",
   "_class_overrides": {
     "4": {
@@ -23,9 +23,11 @@
       "Execução": "sp_6465.png"
     },
     "14": {
+      "Fratura": "sp_3303.png",
       "Perseguição": "sp_3313.png"
     },
     "15": {
+      "Fratura": "sp_6269.png",
       "Perseguição": "sp_6285.png"
     },
     "16": {
