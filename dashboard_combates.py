@@ -833,18 +833,25 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   .chart-legend-inline {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 11px;
+    gap: 6px 11px;
     margin-top: 3px;
     font-size: 12px;
     color: var(--text-secondary);
-    white-space: nowrap;
   }
   .cl-item {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition: opacity 0.15s ease;
+  }
+  .cl-item.off {
+    opacity: 0.35;
+    text-decoration: line-through;
   }
   .cl-dot {
     width: 7.5px;
@@ -859,6 +866,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .cl-dot.char {
     background: #FFE066;
     box-shadow: 0 0 8px rgba(255, 224, 102, 0.45);
+  }
+  .cl-dot.armor {
+    background: #34D399;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.45);
+  }
+  .cl-dot.heal {
+    background: #38BDF8;
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.45);
   }
 
   .bar-track {
@@ -1425,6 +1440,7 @@ let activeFilter = "all";
 let searchQuery = "";
 let barMode = "origin";
 let chartMode = "burst";
+const chartVisible = { team: true, char: true, armor: true, heal: true };
 let drillTab = "skills";
 
 const BOSS_META = {
@@ -1844,16 +1860,24 @@ function renderChart(f) {
   }
 
   const selChar = f.combatants.find(c => c.name === selectedCharName) || f.combatants[0];
+  const selTurns = (selChar && selChar.turns) ? selChar.turns : {};
   const isBurst = chartMode === "burst";
 
-  let runChar = 0;
+  let runChar = 0, runArmor = 0, runHeal = 0;
   const pointsData = series.map(t => {
     const charTurn = selChar ? ((t.by_char && t.by_char[selChar.name]) || 0) : 0;
+    const tDetail = selTurns[String(t.turn)] || {};
+    const armorTurn = selChar ? (Number(tDetail.armor) || 0) : 0;
+    const healTurn = selChar ? (Number(tDetail.healing) || 0) : 0;
     runChar += charTurn;
+    runArmor += armorTurn;
+    runHeal += healTurn;
     return {
       turn: t.turn,
       teamVal: isBurst ? t.total_damage : t.cumulative_damage,
       charVal: isBurst ? charTurn : runChar,
+      armorVal: isBurst ? armorTurn : runArmor,
+      healVal: isBurst ? healTurn : runHeal,
     };
   });
 
@@ -1862,12 +1886,24 @@ function renderChart(f) {
     if (p.teamVal > pointsData[peakIdx].teamVal) peakIdx = idx;
   });
 
-  document.getElementById("chartSub").innerHTML = `
+  const chartSubEl = document.getElementById("chartSub");
+  chartSubEl.innerHTML = `
     <span class="chart-legend-inline">
-      <span class="cl-item"><span class="cl-dot team"></span>Equipe</span>
-      ${selChar ? `<span class="cl-item"><span class="cl-dot char"></span>${escHtml(selChar.name)}</span>` : ''}
+      <span class="cl-item${chartVisible.team ? '' : ' off'}" data-series="team" title="Clique para mostrar/ocultar"><span class="cl-dot team"></span>Equipe</span>
+      ${selChar ? `<span class="cl-item${chartVisible.char ? '' : ' off'}" data-series="char" title="Clique para mostrar/ocultar"><span class="cl-dot char"></span>${escHtml(selChar.name)}</span>` : ''}
+      ${selChar ? `<span class="cl-item${chartVisible.armor ? '' : ' off'}" data-series="armor" title="Armadura gerada por ${escHtml(selChar.name)} (clique para mostrar/ocultar)"><span class="cl-dot armor"></span>Armadura</span>` : ''}
+      ${selChar ? `<span class="cl-item${chartVisible.heal ? '' : ' off'}" data-series="heal" title="Vida / Cura realizada por ${escHtml(selChar.name)} (clique para mostrar/ocultar)"><span class="cl-dot heal"></span>Vida</span>` : ''}
     </span>
   `;
+  chartSubEl.querySelectorAll(".cl-item[data-series]").forEach(el => {
+    el.onclick = () => {
+      const k = el.dataset.series;
+      if (k in chartVisible) {
+        chartVisible[k] = !chartVisible[k];
+        renderChart(f);
+      }
+    };
+  });
 
   const W = 456, H = 204;
   const padL = 50, padR = 28, padT = 26, padB = 34;
@@ -1875,7 +1911,14 @@ function renderChart(f) {
   const plotH = H - padT - padB;
   const baseY = padT + plotH;
 
-  const maxVal = Math.max(1, ...pointsData.map(p => p.teamVal)) * 1.18;
+  const visibleVals = [1];
+  pointsData.forEach(p => {
+    if (chartVisible.team) visibleVals.push(p.teamVal);
+    if (selChar && chartVisible.char) visibleVals.push(p.charVal);
+    if (selChar && chartVisible.armor) visibleVals.push(p.armorVal);
+    if (selChar && chartVisible.heal) visibleVals.push(p.healVal);
+  });
+  const maxVal = Math.max(...visibleVals) * 1.18;
 
   let gridHtml = "";
   for (let i = 0; i <= 3; i++) {
@@ -1908,10 +1951,22 @@ function renderChart(f) {
     val: p.charVal,
     turn: p.turn,
   }));
+  const armorPts = pointsData.map((p, i) => ({
+    x: xFor(i),
+    y: Math.min(baseY, padT + plotH - (p.armorVal / maxVal) * plotH),
+    val: p.armorVal,
+    turn: p.turn,
+  }));
+  const healPts = pointsData.map((p, i) => ({
+    x: xFor(i),
+    y: Math.min(baseY, padT + plotH - (p.healVal / maxVal) * plotH),
+    val: p.healVal,
+    turn: p.turn,
+  }));
 
   let bodyHtml = "";
 
-  if (isBurst && teamPts[peakIdx] && teamPts.length > 1) {
+  if (isBurst && chartVisible.team && teamPts[peakIdx] && teamPts.length > 1) {
     const px = teamPts[peakIdx].x;
     bodyHtml += `
       <line x1="${px.toFixed(1)}" y1="${padT - 4}" x2="${px.toFixed(1)}" y2="${baseY}"
@@ -1919,17 +1974,33 @@ function renderChart(f) {
     `;
   }
 
-  if (teamPts.length >= 2) {
-    const tLine = smoothCurvePath(teamPts);
-    const tArea = `${tLine} L ${teamPts[teamPts.length - 1].x.toFixed(1)} ${baseY} L ${teamPts[0].x.toFixed(1)} ${baseY} Z`;
-    bodyHtml += `<path d="${tArea}" fill="url(#teamAreaGrad)" />`;
-    bodyHtml += `<path d="${tLine}" fill="none" stroke="#8FA4C2" stroke-width="2" stroke-linecap="round" />`;
-  } else if (teamPts.length === 1) {
-    const tp0 = teamPts[0];
-    bodyHtml += `<line x1="${tp0.x.toFixed(1)}" y1="${tp0.y.toFixed(1)}" x2="${tp0.x.toFixed(1)}" y2="${baseY}" stroke="rgba(143,164,194,0.45)" stroke-width="3" stroke-linecap="round" />`;
+  if (chartVisible.team) {
+    if (teamPts.length >= 2) {
+      const tLine = smoothCurvePath(teamPts);
+      const tArea = `${tLine} L ${teamPts[teamPts.length - 1].x.toFixed(1)} ${baseY} L ${teamPts[0].x.toFixed(1)} ${baseY} Z`;
+      bodyHtml += `<path d="${tArea}" fill="url(#teamAreaGrad)" />`;
+      bodyHtml += `<path d="${tLine}" fill="none" stroke="#8FA4C2" stroke-width="2" stroke-linecap="round" />`;
+    } else if (teamPts.length === 1) {
+      const tp0 = teamPts[0];
+      bodyHtml += `<line x1="${tp0.x.toFixed(1)}" y1="${tp0.y.toFixed(1)}" x2="${tp0.x.toFixed(1)}" y2="${baseY}" stroke="rgba(143,164,194,0.45)" stroke-width="3" stroke-linecap="round" />`;
+    }
   }
 
-  if (selChar && charPts.length >= 2) {
+  if (selChar && chartVisible.heal && healPts.length >= 2) {
+    const hLine = smoothCurvePath(healPts);
+    const hArea = `${hLine} L ${healPts[healPts.length - 1].x.toFixed(1)} ${baseY} L ${healPts[0].x.toFixed(1)} ${baseY} Z`;
+    bodyHtml += `<path d="${hArea}" fill="url(#healAreaGrad)" />`;
+    bodyHtml += `<path d="${hLine}" fill="none" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" />`;
+  }
+
+  if (selChar && chartVisible.armor && armorPts.length >= 2) {
+    const aLine = smoothCurvePath(armorPts);
+    const aArea = `${aLine} L ${armorPts[armorPts.length - 1].x.toFixed(1)} ${baseY} L ${armorPts[0].x.toFixed(1)} ${baseY} Z`;
+    bodyHtml += `<path d="${aArea}" fill="url(#armorAreaGrad)" />`;
+    bodyHtml += `<path d="${aLine}" fill="none" stroke="#34D399" stroke-width="2" stroke-linecap="round" />`;
+  }
+
+  if (selChar && chartVisible.char && charPts.length >= 2) {
     const cLine = smoothCurvePath(charPts);
     const cArea = `${cLine} L ${charPts[charPts.length - 1].x.toFixed(1)} ${baseY} L ${charPts[0].x.toFixed(1)} ${baseY} Z`;
     bodyHtml += `<path d="${cArea}" fill="url(#goldAreaGrad)" />`;
@@ -1939,8 +2010,16 @@ function renderChart(f) {
   const denseTurns = teamPts.length > 9;
   teamPts.forEach((tp, i) => {
     const cp = charPts[i];
-    const isPeak = isBurst && i === peakIdx && teamPts.length > 1;
-    const tip = `Turno ${tp.turn}: Equipe ${fmtInt(tp.val)}${selChar ? ` · ${selChar.name}: ${fmtInt(cp.val)}` : ''}`;
+    const ap = armorPts[i];
+    const hp = healPts[i];
+    const isPeak = isBurst && chartVisible.team && i === peakIdx && teamPts.length > 1;
+    const tipParts = [`Turno ${tp.turn}: Equipe ${fmtInt(tp.val)}`];
+    if (selChar) {
+      tipParts.push(`${selChar.name}: ${fmtInt(cp.val)}`);
+      tipParts.push(`Armadura: ${fmtInt(ap.val)}`);
+      tipParts.push(`Vida: ${fmtInt(hp.val)}`);
+    }
+    const tip = tipParts.join(" · ");
     const showTeamText = !denseTurns || isPeak || i === 0 || i === teamPts.length - 1 || (i % 2 === 0);
 
     bodyHtml += `
@@ -1949,17 +2028,37 @@ function renderChart(f) {
             font-family="Inter, Segoe UI">T${tp.turn}${isPeak ? ' ★' : ''}</text>
     `;
 
-    bodyHtml += `
-      ${isPeak ? `<circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="8" fill="rgba(255,224,102,0.14)" />` : ''}
-      <circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="${isPeak ? 4.4 : 3.6}"
-              fill="#0D1420" stroke="${isPeak ? '#F8FAFC' : '#94A3B8'}" stroke-width="2">
-        <title>${escHtml(tip)}</title>
-      </circle>
-      ${showTeamText ? `<text x="${tp.x.toFixed(1)}" y="${(tp.y - 10).toFixed(1)}" text-anchor="middle" fill="${isPeak ? '#F8FAFC' : '#CBD5E1'}" font-size="${denseTurns ? '10' : '11.5'}" font-weight="${isPeak ? '700' : '600'}" style="paint-order:stroke;stroke:#0D1420;stroke-width:3.5px;stroke-linejoin:round;" font-family="Inter, Segoe UI">${fmtCompact(tp.val)}</text>` : ''}
-    `;
+    if (chartVisible.team) {
+      bodyHtml += `
+        ${isPeak ? `<circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="8" fill="rgba(255,224,102,0.14)" />` : ''}
+        <circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="${isPeak ? 4.4 : 3.6}"
+                fill="#0D1420" stroke="${isPeak ? '#F8FAFC' : '#94A3B8'}" stroke-width="2">
+          <title>${escHtml(tip)}</title>
+        </circle>
+        ${showTeamText ? `<text x="${tp.x.toFixed(1)}" y="${(tp.y - 10).toFixed(1)}" text-anchor="middle" fill="${isPeak ? '#F8FAFC' : '#CBD5E1'}" font-size="${denseTurns ? '10' : '11.5'}" font-weight="${isPeak ? '700' : '600'}" style="paint-order:stroke;stroke:#0D1420;stroke-width:3.5px;stroke-linejoin:round;" font-family="Inter, Segoe UI">${fmtCompact(tp.val)}</text>` : ''}
+      `;
+    }
 
-    if (selChar) {
-      const verticalGap = cp.y - tp.y;
+    if (selChar && chartVisible.heal) {
+      bodyHtml += `
+        <circle cx="${hp.x.toFixed(1)}" cy="${hp.y.toFixed(1)}" r="3.4"
+                fill="#0D1420" stroke="#38BDF8" stroke-width="2">
+          <title>${escHtml(tip)}</title>
+        </circle>
+      `;
+    }
+
+    if (selChar && chartVisible.armor) {
+      bodyHtml += `
+        <circle cx="${ap.x.toFixed(1)}" cy="${ap.y.toFixed(1)}" r="3.4"
+                fill="#0D1420" stroke="#34D399" stroke-width="2">
+          <title>${escHtml(tip)}</title>
+        </circle>
+      `;
+    }
+
+    if (selChar && chartVisible.char) {
+      const verticalGap = chartVisible.team ? (cp.y - tp.y) : 99;
       const showCharLbl = !denseTurns && verticalGap >= 20;
       const charLblY = Math.min(baseY - 4, cp.y + 17);
       bodyHtml += `
@@ -1982,6 +2081,14 @@ function renderChart(f) {
         <linearGradient id="goldAreaGrad" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="rgba(255, 224, 102, 0.26)" />
           <stop offset="100%" stop-color="rgba(255, 224, 102, 0.02)" />
+        </linearGradient>
+        <linearGradient id="armorAreaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="rgba(52, 211, 153, 0.18)" />
+          <stop offset="100%" stop-color="rgba(52, 211, 153, 0.01)" />
+        </linearGradient>
+        <linearGradient id="healAreaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="rgba(56, 189, 248, 0.18)" />
+          <stop offset="100%" stop-color="rgba(56, 189, 248, 0.01)" />
         </linearGradient>
         <filter id="goldGlow" x="-10%" y="-20%" width="120%" height="140%">
           <feDropShadow dx="0" dy="0" stdDeviation="2.2" flood-color="#FFE066" flood-opacity="0.38" />
