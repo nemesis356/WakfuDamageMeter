@@ -25,6 +25,7 @@ from tkinter import filedialog, messagebox
 import urllib.request
 import zipfile
 import shutil
+import subprocess
 
 import keyboard
 from PIL import Image, ImageDraw, ImageTk, ImageOps
@@ -37,6 +38,7 @@ except Exception:
     HAS_MONOCONTA = False
 
 from janela_configuracoes import open_settings_window
+from janela_atualizacao import UpdateWindow
 from historico_combates import (
     CombatHistoryStore,
     HISTORY_DB_FILENAME,
@@ -53,7 +55,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.2.0"
+APP_VERSION = "2.0.3.0"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
@@ -3195,34 +3197,35 @@ class OverlayApp:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _ask_update(self, latest_version, download_url):
-        self._modal_dialog_open = True
-        parent_win = (
-            self.settings_window
-            if hasattr(self, "settings_window") and self.settings_window and self.settings_window.winfo_exists()
-            else self.root
-        )
+        existing = getattr(self, "_update_window", None)
         try:
-            ans = messagebox.askyesno(
-                "Atualização Disponível",
-                f"Uma nova versão ({latest_version}) do Wakfu Damage Meter está disponível!\n\nDeseja baixar e instalar agora automaticamente?",
-                parent=parent_win,
-            )
-        finally:
+            if existing and existing.winfo_exists():
+                existing.lift()
+                return
+        except Exception:
+            pass
+
+        self._modal_dialog_open = True
+
+        def _on_close():
             self._modal_dialog_open = False
-        if ans:
-            dl_window = tk.Toplevel(self.root)
-            dl_window.withdraw()
-            dl_window.title("Atualizando...")
-            dl_window.geometry("300x100")
-            dl_window.configure(bg=COLOR_BODY)
-            dl_window.attributes("-topmost", True)
-            tk.Label(dl_window, text="Baixando e instalando atualização...\nPor favor, aguarde.", bg=COLOR_BODY, fg="#ffffff").pack(expand=True)
-            dl_window.update_idletasks()
-            self._set_taskbar_visibility(dl_window, show=False)
-            dl_window.deiconify()
-            dl_window.update_idletasks()
-            self._set_taskbar_visibility(dl_window, show=False)
-            threading.Thread(target=self._perform_update, args=(download_url, dl_window), daemon=True).start()
+            self._update_window = None
+
+        def _on_start(win):
+            threading.Thread(
+                target=self._perform_update,
+                args=(download_url, win),
+                daemon=True,
+            ).start()
+
+        self._update_window = UpdateWindow(
+            self.root,
+            current_version=APP_VERSION,
+            latest_version=latest_version,
+            on_start_update=_on_start,
+            on_close=_on_close,
+            set_taskbar_fn=self._set_taskbar_visibility,
+        )
 
     def _perform_update(self, download_url, dl_window):
         try:
@@ -3230,50 +3233,68 @@ class OverlayApp:
             extract_path = os.path.join(BASE_DIR, "update_temp_dir")
             bat_path = os.path.join(BASE_DIR, "atualizador_ninja.bat")
 
-            req = urllib.request.Request(download_url, headers={'User-Agent': 'Mozilla/5.0'})
-            with urllib.request.urlopen(req) as response, open(zip_path, 'wb') as out_file:
-                shutil.copyfileobj(response, out_file)
+            req = urllib.request.Request(download_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=30) as response, open(zip_path, "wb") as out_file:
+                total_bytes = int(response.headers.get("Content-Length") or 0)
+                downloaded = 0
+                start_ts = time.monotonic()
+                last_ui_ts = 0.0
+                while True:
+                    chunk = response.read(65536)
+                    if not chunk:
+                        break
+                    out_file.write(chunk)
+                    downloaded += len(chunk)
+                    now = time.monotonic()
+                    if now - last_ui_ts >= 0.08:
+                        elapsed = max(0.05, now - start_ts)
+                        speed = downloaded / elapsed
+                        pct = (downloaded / total_bytes * 100.0) if total_bytes > 0 else 0.0
+                        dl_window.set_downloading(pct, downloaded, total_bytes, speed)
+                        last_ui_ts = now
+                elapsed = max(0.05, time.monotonic() - start_ts)
+                dl_window.set_downloading(100.0, downloaded, total_bytes or downloaded, downloaded / elapsed)
 
             if os.path.exists(extract_path):
                 shutil.rmtree(extract_path)
             os.makedirs(extract_path)
 
-            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                zip_ref.extractall(extract_path)
+            with zipfile.ZipFile(zip_path, "r") as zip_ref:
+                members = zip_ref.infolist()
+                total_members = len(members)
+                dl_window.set_extracting(0, total_members)
+                for idx, member in enumerate(members, start=1):
+                    zip_ref.extract(member, extract_path)
+                    if idx == total_members or idx % 5 == 0:
+                        dl_window.set_extracting(idx, total_members)
+
+            dl_window.set_applying()
 
             bat_content = f"""@echo off
 cd /d "{BASE_DIR}"
-title Wakfu Damage Meter - Instalador
-echo ===================================================
-echo Instalando a nova versao...
-echo O processo levara apenas alguns segundos.
-echo ===================================================
-timeout /t 3 /nobreak > NUL
-
-xcopy /E /Y /C "update_temp_dir\\Wakfu Damage Meter\\*" ".\\*"
-
-rmdir /S /Q "update_temp_dir"
-del "update_temp.zip"
-
+timeout /t 2 /nobreak > NUL
+xcopy /E /Y /C "update_temp_dir\\Wakfu Damage Meter\\*" ".\\*" > NUL 2>&1
+rmdir /S /Q "update_temp_dir" > NUL 2>&1
+del /Q "update_temp.zip" > NUL 2>&1
 start "" "Wakfu Damage Meter.exe"
 del "%~f0"
 """
             with open(bat_path, "w", encoding="utf-8") as bat_file:
                 bat_file.write(bat_content)
 
-            os.startfile(bat_path)
-            self.root.after(0, self._quit_app)
+            creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            subprocess.Popen(
+                ["cmd.exe", "/c", bat_path],
+                cwd=BASE_DIR,
+                creationflags=creation_flags,
+                close_fds=True,
+            )
+            self.root.after(450, self._quit_app)
 
-        except Exception as e:
-            err_msg = str(e)
-            def _on_err():
-                try:
-                    if dl_window and dl_window.winfo_exists():
-                        dl_window.destroy()
-                except Exception:
-                    pass
-                messagebox.showerror("Erro de Atualização", f"Ocorreu um erro ao atualizar: {err_msg}")
-            self.root.after(0, _on_err)
+        except Exception:
+            dl_window.set_error(
+                "A conexão foi interrompida durante o download. Sua versão atual continua funcionando normalmente."
+            )
 
     # =========================================================================
 
@@ -4263,7 +4284,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_2_0")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_3_0")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

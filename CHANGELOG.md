@@ -1,6 +1,16 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.2.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.3.0`).
+
+## [2.0.3.0] - 2026-12-06
+
+### Adicionado
+* **Nova tela de atualização (`janela_atualizacao.py`):** interface unificada no padrão visual Obsidiana & Ouro do Dashboard, com placa dourada `WDM`, transição de versão, indicador de 3 etapas (`Baixar → Extrair → Aplicar`), barra de progresso em tempo real (porcentagem, MB transferidos e velocidade) e tela de erro limpa com opção de tentar novamente.
+
+### Melhorado
+* **Atualização sem janela de terminal (`Wakfu Damage Meter.py`):** substituído o antigo diálogo de confirmação e a janela de prompt (CMD) durante a aplicação dos arquivos por execução silenciosa com reinício automático do aplicativo.
+
+---
 
 ## [2.0.2.0] - 2026-12-06
 
