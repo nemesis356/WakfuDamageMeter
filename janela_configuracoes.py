@@ -62,7 +62,7 @@ FONT_SM = ("Segoe UI", 8)
 FONT_SM_SB = ("Segoe UI", 8, "bold")
 
 WIN_W = 884
-WIN_H = 716
+WIN_H = 760
 HEADER_H = 54
 FOOTER_H = 34
 CORNER_RADIUS = 20
@@ -1475,18 +1475,32 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
 
     # Atalho de click-through com captura interativa
     hk_hdr = tk.Frame(left_col, bg=BG_SHELL)
-    hk_hdr.pack(fill="x", pady=(0, 4))
+    hk_hdr.pack(fill="x", pady=(0, 2))
     tk.Label(hk_hdr, text="Atalho de click-through", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
     hk_feedback_lbl = tk.Label(hk_hdr, text="", bg=BG_SHELL, fg=GREEN_TXT, font=FONT_SM, anchor="e")
     hk_feedback_lbl.pack(side="right")
+    tk.Label(
+        left_col,
+        text="Trava o painel para clicar através dele no jogo.",
+        bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="w",
+    ).pack(fill="x", pady=(0, 4))
 
     hk_row = tk.Frame(left_col, bg=BG_SHELL)
     hk_row.pack(fill="x", pady=(0, 10))
 
-    capture_state = {"listening": False}
+    capture_state = {"target": None}  # None | "clickthrough" | "dashboard"
+
+    def _stop_capture():
+        capture_state["target"] = None
+        try:
+            tw.unbind("<KeyPress>")
+        except Exception:
+            pass
+        hk_cap_btn.set_text("Capturar", fg=TXT_PRI, outline=BORDER_INPUT)
+        dash_hk_cap_btn.set_text("Capturar", fg=TXT_PRI, outline=BORDER_INPUT)
 
     def _save_hotkey_manual():
-        if capture_state["listening"]:
+        if capture_state["target"] == "clickthrough":
             _stop_capture()
         app._update_custom_hotkey()
         hk_feedback_lbl.config(text="Atalho salvo", fg=GREEN_TXT)
@@ -1498,49 +1512,86 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     )
     hk_input.pack(side="left")
 
-    def _stop_capture():
-        capture_state["listening"] = False
-        try:
-            tw.unbind("<KeyPress>")
-        except Exception:
-            pass
-        hk_cap_btn.set_text("Capturar", fg=TXT_PRI, outline=BORDER_INPUT)
-
     def _on_capture_key(ev):
-        if not capture_state["listening"]:
+        target = capture_state["target"]
+        if not target:
             return
+        fb_lbl = hk_feedback_lbl if target == "clickthrough" else dash_hk_feedback_lbl
         if getattr(ev, "keysym", "") == "Escape":
             _stop_capture()
-            hk_feedback_lbl.config(text="Captura cancelada", fg=TXT_MUTED)
-            tw.after(1400, lambda: tw.winfo_exists() and hk_feedback_lbl.config(text=""))
+            fb_lbl.config(text="Captura cancelada", fg=TXT_MUTED)
+            tw.after(1400, lambda: tw.winfo_exists() and fb_lbl.config(text=""))
             return "break"
         combo = _format_tk_key_event(ev)
         if not combo:
             return "break"
         _stop_capture()
-        app.hotkey_var.set(combo)
-        app._update_custom_hotkey()
-        hk_feedback_lbl.config(text=f"Salvo: {combo}", fg=GREEN_TXT)
-        tw.after(2000, lambda: tw.winfo_exists() and hk_feedback_lbl.config(text=""))
+        if target == "clickthrough":
+            app.hotkey_var.set(combo)
+            app._update_custom_hotkey()
+        else:
+            app.dashboard_hotkey_var.set(combo)
+            app._update_dashboard_hotkey()
+        fb_lbl.config(text=f"Salvo: {combo}", fg=GREEN_TXT)
+        tw.after(2000, lambda: tw.winfo_exists() and fb_lbl.config(text=""))
         return "break"
 
-    def _toggle_capture():
-        if capture_state["listening"]:
+    def _toggle_capture(target="clickthrough"):
+        if capture_state["target"] == target:
             _stop_capture()
             return
-        capture_state["listening"] = True
-        hk_cap_btn.set_text("Pressione...", fg=GOLD, outline=GOLD)
-        hk_feedback_lbl.config(text="Aperte a combinação (Esc cancela)", fg=GOLD)
+        if capture_state["target"] is not None:
+            _stop_capture()
+        capture_state["target"] = target
+        btn = hk_cap_btn if target == "clickthrough" else dash_hk_cap_btn
+        fb_lbl = hk_feedback_lbl if target == "clickthrough" else dash_hk_feedback_lbl
+        btn.set_text("Pressione...", fg=GOLD, outline=GOLD)
+        fb_lbl.config(text="Aperte a combinação (Esc cancela)", fg=GOLD)
         tw.focus_force()
         tw.bind("<KeyPress>", _on_capture_key)
 
     hk_cap_btn = RoundedButton(
-        hk_row, text="Capturar", command=_toggle_capture,
+        hk_row, text="Capturar", command=lambda: _toggle_capture("clickthrough"),
         width=86, height=30, radius=8,
         bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
         fg=TXT_PRI, outline=BORDER_INPUT, hover_outline=GOLD
     )
     hk_cap_btn.pack(side="left", padx=(8, 0))
+
+    # Atalho da Dashboard com captura interativa
+    dash_hk_hdr = tk.Frame(left_col, bg=BG_SHELL)
+    dash_hk_hdr.pack(fill="x", pady=(0, 4))
+    tk.Label(dash_hk_hdr, text="Atalho da Dashboard", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    dash_hk_feedback_lbl = tk.Label(dash_hk_hdr, text="", bg=BG_SHELL, fg=GREEN_TXT, font=FONT_SM, anchor="e")
+    dash_hk_feedback_lbl.pack(side="right")
+
+    dash_hk_row = tk.Frame(left_col, bg=BG_SHELL)
+    dash_hk_row.pack(fill="x", pady=(0, 10))
+
+    if not hasattr(app, "dashboard_hotkey_var"):
+        app.dashboard_hotkey_var = tk.StringVar(value="ctrl+f11")
+
+    def _save_dash_hotkey_manual():
+        if capture_state["target"] == "dashboard":
+            _stop_capture()
+        if hasattr(app, "_update_dashboard_hotkey"):
+            app._update_dashboard_hotkey()
+        dash_hk_feedback_lbl.config(text="Atalho salvo", fg=GREEN_TXT)
+        tw.after(1800, lambda: tw.winfo_exists() and dash_hk_feedback_lbl.config(text=""))
+
+    dash_hk_input = RoundedInput(
+        dash_hk_row, app.dashboard_hotkey_var, width=col_w - 94, height=30,
+        placeholder="Ex.: ctrl+f11", fg=GOLD, font=FONT_BODY_SB, on_return=_save_dash_hotkey_manual
+    )
+    dash_hk_input.pack(side="left")
+
+    dash_hk_cap_btn = RoundedButton(
+        dash_hk_row, text="Capturar", command=lambda: _toggle_capture("dashboard"),
+        width=86, height=30, radius=8,
+        bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
+        fg=TXT_PRI, outline=BORDER_INPUT, hover_outline=GOLD
+    )
+    dash_hk_cap_btn.pack(side="left", padx=(8, 0))
 
     # Pasta do log
     tk.Label(left_col, text="Pasta do log (wakfu.log)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(fill="x", pady=(0, 5))
