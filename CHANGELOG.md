@@ -1,6 +1,14 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.7`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.1.0`).
+
+## [2.0.1.0] - 2026-12-06
+
+### Adicionado
+* **Linhas de Armadura e Vida na Evolução por turno (`dashboard_combates.py`):** o gráfico *Evolução por turno* da Dashboard agora exibe também a **Armadura gerada** (linha verde) e a **Vida / Cura realizada** (linha azul) do personagem selecionado, tanto no modo **Por turno** quanto no modo **Acumulado** — funcionando inclusive para combates já salvos no histórico.
+* **Legenda interativa no gráfico (`dashboard_combates.py`):** clicar em qualquer item da legenda (`Equipe`, personagem selecionado, `Armadura` ou `Vida`) liga ou desliga a respectiva linha e recalcula automaticamente a escala vertical do gráfico.
+
+---
 
 ## [2.0.0.7] - 2026-12-06
 
