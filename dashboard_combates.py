@@ -970,6 +970,54 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     font-weight: 600;
   }
 
+  .chart-head-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .chart-nav {
+    display: none;
+    align-items: center;
+    gap: 2px;
+    background: #0B111B;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px 4px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+  .chart-nav.visible { display: inline-flex; }
+  .chart-nav button {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 5px;
+    border-radius: 4px;
+    cursor: pointer;
+    line-height: 1;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .chart-nav button:hover:not(:disabled) {
+    background: var(--gold-soft);
+    color: var(--gold-bright);
+  }
+  .chart-nav button:disabled {
+    opacity: 0.28;
+    cursor: default;
+  }
+  .chart-nav-range {
+    font-family: var(--font-mono, Inter, Segoe UI);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-primary);
+    padding: 0 4px;
+    white-space: nowrap;
+  }
+
   .chart-wrap {
     flex: 1;
     padding: 8px 14px 10px;
@@ -1329,9 +1377,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
                 <h2 class="panel-title">Evolução por turno</h2>
                 <div class="panel-sub" id="chartSub">Dano da equipe por turno</div>
               </div>
-              <div class="mini-seg">
-                <button id="btnBurst" class="active">Por turno</button>
-                <button id="btnCumul">Acumulado</button>
+              <div class="chart-head-right">
+                <div class="chart-nav" id="chartNav" aria-label="Navegar turnos">
+                  <button id="btnTurnPrevPage" title="Voltar 9 turnos">&laquo;</button>
+                  <button id="btnTurnPrev" title="Voltar 1 turno">&lsaquo;</button>
+                  <span class="chart-nav-range" id="chartNavRange"></span>
+                  <button id="btnTurnNext" title="Avançar 1 turno">&rsaquo;</button>
+                  <button id="btnTurnNextPage" title="Avançar 9 turnos">&raquo;</button>
+                </div>
+                <div class="mini-seg">
+                  <button id="btnBurst" class="active">Por turno</button>
+                  <button id="btnCumul">Acumulado</button>
+                </div>
               </div>
             </div>
             <div class="chart-wrap" id="chartWrap"></div>
@@ -1441,6 +1498,9 @@ let searchQuery = "";
 let barMode = "origin";
 let chartMode = "burst";
 const chartVisible = { team: true, char: true, armor: true, heal: true };
+const CHART_MAX_TURNS = 9;
+let chartWindowEnd = null;
+let chartWindowFightId = null;
 let drillTab = "skills";
 
 const BOSS_META = {
@@ -1854,7 +1914,13 @@ function renderChart(f) {
   document.getElementById("btnCumul").className = chartMode === "cumul" ? "active" : "";
   const series = f.turn_series || [];
   const wrap = document.getElementById("chartWrap");
+  const navEl = document.getElementById("chartNav");
+  if (f.id !== chartWindowFightId) {
+    chartWindowFightId = f.id;
+    chartWindowEnd = null;
+  }
   if (!series.length) {
+    if (navEl) navEl.classList.remove("visible");
     wrap.innerHTML = '<div style="color:var(--text-muted)">Sem dados de turno</div>';
     return;
   }
@@ -1864,7 +1930,7 @@ function renderChart(f) {
   const isBurst = chartMode === "burst";
 
   let runChar = 0, runArmor = 0, runHeal = 0;
-  const pointsData = series.map(t => {
+  const allPoints = series.map(t => {
     const charTurn = selChar ? ((t.by_char && t.by_char[selChar.name]) || 0) : 0;
     const tDetail = selTurns[String(t.turn)] || {};
     const armorTurn = selChar ? (Number(tDetail.armor) || 0) : 0;
@@ -1880,6 +1946,59 @@ function renderChart(f) {
       healVal: isBurst ? healTurn : runHeal,
     };
   });
+
+  const totalTurns = allPoints.length;
+  let startIdx = 0;
+  let endIdx = totalTurns;
+  if (totalTurns > CHART_MAX_TURNS) {
+    endIdx = (chartWindowEnd === null)
+      ? totalTurns
+      : Math.max(CHART_MAX_TURNS, Math.min(totalTurns, chartWindowEnd));
+    startIdx = endIdx - CHART_MAX_TURNS;
+  } else {
+    chartWindowEnd = null;
+  }
+
+  const pointsData = allPoints.slice(startIdx, endIdx);
+
+  if (navEl) {
+    if (totalTurns > CHART_MAX_TURNS) {
+      navEl.classList.add("visible");
+      const firstT = pointsData[0].turn;
+      const lastT = pointsData[pointsData.length - 1].turn;
+      document.getElementById("chartNavRange").textContent = `T${firstT}–T${lastT}`;
+      const atStart = startIdx <= 0;
+      const atEnd = endIdx >= totalTurns;
+      const btnPrevPage = document.getElementById("btnTurnPrevPage");
+      const btnPrev = document.getElementById("btnTurnPrev");
+      const btnNext = document.getElementById("btnTurnNext");
+      const btnNextPage = document.getElementById("btnTurnNextPage");
+      btnPrevPage.disabled = atStart;
+      btnPrev.disabled = atStart;
+      btnNext.disabled = atEnd;
+      btnNextPage.disabled = atEnd;
+      btnPrevPage.onclick = () => {
+        chartWindowEnd = Math.max(CHART_MAX_TURNS, endIdx - CHART_MAX_TURNS);
+        renderChart(f);
+      };
+      btnPrev.onclick = () => {
+        chartWindowEnd = Math.max(CHART_MAX_TURNS, endIdx - 1);
+        renderChart(f);
+      };
+      btnNext.onclick = () => {
+        const nextEnd = Math.min(totalTurns, endIdx + 1);
+        chartWindowEnd = nextEnd >= totalTurns ? null : nextEnd;
+        renderChart(f);
+      };
+      btnNextPage.onclick = () => {
+        const nextEnd = Math.min(totalTurns, endIdx + CHART_MAX_TURNS);
+        chartWindowEnd = nextEnd >= totalTurns ? null : nextEnd;
+        renderChart(f);
+      };
+    } else {
+      navEl.classList.remove("visible");
+    }
+  }
 
   let peakIdx = 0;
   pointsData.forEach((p, idx) => {

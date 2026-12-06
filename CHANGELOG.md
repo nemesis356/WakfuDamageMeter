@@ -1,6 +1,15 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.3.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.4.0`).
+
+## [2.0.4.0] - 2026-12-06
+
+### Melhorado
+* **Janela deslizante de 9 turnos na Evolução por turno (`dashboard_combates.py`):** o gráfico agora exibe no máximo 9 turnos simultâneos, mantendo todos os números de dano sempre legíveis; ao passar de 9 turnos, os turnos mais antigos saem automaticamente pela esquerda para dar espaço aos novos, mantendo o histórico completo salvo e o modo **Acumulado** somando desde o Turno 1.
+* **Navegação por turnos no gráfico (`dashboard_combates.py`):** adicionados controles discretos no cabeçalho (`«` `-9`, `‹` `-1`, intervalo `T4–T12`, `›` `+1`, `»` `+9`) exibidos apenas em combates com mais de 9 turnos.
+* **Política de versionamento (`vX.Y.Z.W`):** `Z` (implementações pequenas) vai de `0` até `99` (assim como `W`), incrementando `Y` ao ultrapassar `99`.
+
+---
 
 ## [2.0.3.0] - 2026-12-06
 
