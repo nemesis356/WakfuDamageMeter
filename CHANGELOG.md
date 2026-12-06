@@ -1,6 +1,13 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.6`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.0.7`).
+
+## [2.0.0.7] - 2026-12-06
+
+### Corrigido
+* **Taxa de golpe crítico na Dashboard (`Wakfu Damage Meter.py`):** skills ativas/utilitárias que não causam crítico (buffs, movimentação e geração de recursos, como `Coração de Fogo`, `Quadramento` e `Princípio Valere` do Huppermago) deixaram de ser contabilizadas no denominador `casts_total` quando não produzem efeito direto de dano, cura ou armadura, preservando a precisão da margem de crítico (ex.: 100% CC).
+
+---
 
 ## [2.0.0.6] - 2026-12-05
 
