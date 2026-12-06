@@ -66,9 +66,9 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 ### Nomenclatura, Versionamento (`vX.Y.Z.W`) e Empacotamento
 * **Política oficial de versionamento (`vX.Y.Z.W`):**
   * **`X`:** Grande progresso / mudança estrutural completa no projeto, ou quando `Y` ultrapassar `9`.
-  * **`Y`:** Implementação de novas funcionalidades de alta relevância (ex.: Modo Foco).
-  * **`Z`:** Implementação menor que o usuário consegue ver ou sentir usando o app, ou quando `W` ultrapassar `99`.
-  * **`W`:** Qualquer correção de bugs (vai de `0` até `99`).
+  * **`Y`:** Implementação de novas funcionalidades de alta relevância (ex.: Modo Foco), ou quando `Z` ultrapassar `99`.
+  * **`Z`:** Implementação menor que o usuário consegue ver ou sentir usando o app (vai de `0` até `99`), ou quando `W` ultrapassar `99`. Ao ultrapassar `99`, volta para `0` e incrementa `Y`.
+  * **`W`:** Qualquer correção de bugs (vai de `0` até `99`). Ao ultrapassar `99`, volta para `0` e incrementa `Z`.
 * **Nome fixo do script principal:** Entregar SEMPRE como `Wakfu Damage Meter.py` (nunca `Wakfu_Damage_Meter_v1.x.x.py`). A versão fica apenas em `APP_VERSION`, no mutex (`WakfuDamageMeter_Mutex_2_0_0_1`) e no nome do `.zip`.
 * **Estrutura do `.zip` da release:** O `atualizador_ninja.bat` espera `Wakfu Damage Meter\*` na raiz do `.zip` (exatamente o que o `forja.bat` gera ao compactar `dist\Wakfu Damage Meter`).
 
