@@ -77,18 +77,18 @@ MONO_ICON_MIN_SIZE = BASE_ICON_MIN_SIZE
 MONO_ICON_GAP = BASE_ICON_GAP
 MONO_ICON_LABEL_H = BASE_ICON_LABEL_H
 
-# Paleta fiel ao overlay do vídeo
-MONO_COLOR_CARD_BG = (15, 19, 27, 218)
-MONO_COLOR_CARD_BORDER = (86, 96, 114, 175)
-MONO_COLOR_RECORD_BG = (12, 14, 19, 218)
-MONO_COLOR_RECORD_BORDER = (114, 100, 56, 220)
+# Paleta Obsidian & Gold de alto contraste (mantém exatamente as proporções e fontes 1080p)
+MONO_COLOR_CARD_BG = (11, 14, 21, 238)
+MONO_COLOR_CARD_BORDER = (108, 120, 142, 205)
+MONO_COLOR_RECORD_BG = (11, 13, 19, 240)
+MONO_COLOR_RECORD_BORDER = (150, 130, 74, 232)
 
-MONO_COLOR_TEXT_MAIN = (247, 244, 234)
-MONO_COLOR_TEXT_WHITE = (244, 242, 236)
-MONO_COLOR_TEXT_GOLD = (224, 194, 106)
-MONO_COLOR_TEXT_MUTED = (158, 166, 180)
-MONO_COLOR_TEXT_SUB = (232, 229, 220)
-MONO_COLOR_ICON_FRAME = (204, 184, 118)
+MONO_COLOR_TEXT_MAIN = (255, 254, 250)
+MONO_COLOR_TEXT_WHITE = (254, 253, 248)
+MONO_COLOR_TEXT_GOLD = (244, 214, 118)
+MONO_COLOR_TEXT_MUTED = (236, 240, 248)
+MONO_COLOR_TEXT_SUB = (250, 248, 242)
+MONO_COLOR_ICON_FRAME = (248, 224, 144)
 
 # Cores dos turnos fiéis ao vídeo: (cor_accent_RGB, texto_badge_RGB)
 TURN_THEMES = (
@@ -175,6 +175,13 @@ def format_thousands(val: int) -> str:
     return f"{n:,}".replace(",", " ")
 
 
+def format_thousands_dot(val: int) -> str:
+    n = int(round(val))
+    if n == 0:
+        return "0"
+    return f"{n:,}".replace(",", ".")
+
+
 def format_compact_damage(val: int) -> str:
     """Formato fiel ao vídeo: 702K, 313K, 237K, 59K, 1.42M, 906."""
     n = max(0, int(round(val)))
@@ -234,6 +241,15 @@ class _FontCache:
     _resolved_paths = {}
 
     _CANDIDATES = {
+        "ui_black": (
+            "seguibl.ttf", "segoeuib.ttf", "arialbd.ttf",
+            r"C:\Windows\Fonts\seguibl.ttf",
+            r"C:\Windows\Fonts\segoeuib.ttf",
+            r"C:\Windows\Fonts\arialbd.ttf",
+            "/usr/share/fonts/truetype/lato/Lato-Black.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Black.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ),
         "ui_bold": (
             "segoeuib.ttf", "segoeuisb.ttf", "arialbd.ttf",
             r"C:\Windows\Fonts\segoeuib.ttf",
@@ -715,25 +731,35 @@ class SkillIconManager:
 
         out = Image.new("RGBA", (full_sz, full_sz), (0, 0, 0, 0))
 
-        # Sombra discreta atrás do ícone
-        shad = Image.new("RGBA", (full_sz, full_sz), (0, 0, 0, 0))
-        ImageDraw.Draw(shad).rounded_rectangle(
-            (pad, pad + 1, pad + size - 1, pad + size), radius=3, fill=(4, 6, 10, 145)
+        # 1. Brilho dourado luminoso (+30%) ao redor da borda da magia (aura externa + halo próximo)
+        glow_outer = Image.new("RGBA", (full_sz, full_sz), (0, 0, 0, 0))
+        ImageDraw.Draw(glow_outer).rounded_rectangle(
+            (pad, pad, pad + size - 1, pad + size - 1),
+            radius=3, outline=(255, 220, 112, 235), width=2
         )
-        shad = shad.filter(ImageFilter.GaussianBlur(radius=1.5))
-        out = Image.alpha_composite(out, shad)
+        glow_outer = glow_outer.filter(ImageFilter.GaussianBlur(radius=2.5))
+        out = Image.alpha_composite(out, glow_outer)
 
-        # Tile com moldura dourada fina fiel ao vídeo
+        glow_inner = Image.new("RGBA", (full_sz, full_sz), (0, 0, 0, 0))
+        ImageDraw.Draw(glow_inner).rounded_rectangle(
+            (pad, pad, pad + size - 1, pad + size - 1),
+            radius=3, outline=(255, 244, 188, 175), width=1
+        )
+        glow_inner = glow_inner.filter(ImageFilter.GaussianBlur(radius=1.1))
+        out = Image.alpha_composite(out, glow_inner)
+
+        # 2. Tile com moldura dourada luminosa + reflexo especular fino no topo
         tile = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         tdraw = ImageDraw.Draw(tile)
-        tdraw.rounded_rectangle((0, 0, size - 1, size - 1), radius=3, fill=(14, 17, 24, 245))
+        tdraw.rounded_rectangle((0, 0, size - 1, size - 1), radius=3, fill=(14, 17, 24, 248))
         tile.alpha_composite(art_img, (border_px, border_px))
         tdraw.rounded_rectangle(
             (0, 0, size - 1, size - 1),
             radius=3,
-            outline=(*MONO_COLOR_ICON_FRAME, 235),
+            outline=(255, 234, 158, 255),
             width=1
         )
+        tdraw.line((2, 0, size - 3, 0), fill=(255, 252, 226, 235), width=1)
         out.alpha_composite(tile, (pad, pad))
 
         # Efeito de blur + leve fade durante atualização do turno (fiel ao vídeo)
@@ -1377,16 +1403,14 @@ class VerticalPartyRailOverlay:
 
     @staticmethod
     def _draw_rail_text(img: Image.Image, x: int, y: int, text: str, font, fill_rgb):
-        # Sombra suave multi-passe garante leitura impecável com fundo 0% opacidade sobre qualquer mapa
+        # Contorno escuro 1px + sombra suave garante leitura nítida sobre qualquer mapa
         sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
         sd = ImageDraw.Draw(sh)
-        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (0, 2)):
-            sd.text((x + dx, y + dy), text, font=font, fill=(6, 8, 12, 225), anchor="mm")
-        sh = sh.filter(ImageFilter.GaussianBlur(radius=1.5))
+        sd.text((x, y + 2), text, font=font, fill=(4, 6, 10, 235), anchor="mm", stroke_width=2, stroke_fill=(4, 6, 10, 220))
+        sh = sh.filter(ImageFilter.GaussianBlur(radius=1.3))
         img.alpha_composite(sh)
         d = ImageDraw.Draw(img)
-        d.text((x, y + 1), text, font=font, fill=(6, 8, 12, 235), anchor="mm")
-        d.text((x, y), text, font=font, fill=(*fill_rgb, 255), anchor="mm")
+        d.text((x, y), text, font=font, fill=(*fill_rgb, 255), anchor="mm", stroke_width=1, stroke_fill=(4, 6, 10, 245))
 
     def compose_frame(self) -> Image.Image:
         """Compõe o frame RGBA 32-bit com fundo 100% transparente (opacidade 0%)."""
@@ -1628,6 +1652,8 @@ class MonoAccountOverlay:
 
         # Estados de animação
         self._turn_disp_total = {}
+        self._turn_disp_single = {}
+        self._turn_hit_pulse = {}
         self._turn_cur_y = {}
         self._turn_target_y = {}
         self._turn_widths = {}
@@ -1636,6 +1662,9 @@ class MonoAccountOverlay:
         self._turn_blur_ttl = {}
         self._icon_cur_x = {}
         self._icon_target_x = {}
+        self._skill_disp_dmg = {}
+        self._skill_hit_pulse = {}
+        self._total_hit_pulse = 0.0
 
         self._floating_delta_val = 0
         self._floating_delta_age = 99.0
@@ -2989,6 +3018,7 @@ class MonoAccountOverlay:
         if not char_changed and not turns_reset and delta_gain > 0 and vm["is_active"]:
             self._floating_delta_val = delta_gain
             self._floating_delta_age = 0.0
+            self._total_hit_pulse = 1.0
 
         self._target_alpha = new_target_alpha
         self._target_total = vm["total_combat"]
@@ -3004,10 +3034,15 @@ class MonoAccountOverlay:
         if char_changed or turns_reset:
             self._disp_total = float(vm["total_combat"])
             self._disp_progress = self._target_progress
+            self._total_hit_pulse = 0.0
             self._turn_disp_total.clear()
+            self._turn_disp_single.clear()
+            self._turn_hit_pulse.clear()
             self._turn_cur_y.clear()
             self._turn_blur_ttl.clear()
             self._icon_cur_x.clear()
+            self._skill_disp_dmg.clear()
+            self._skill_hit_pulse.clear()
 
         self._is_combat_active = is_combat
         self._turns_data = visible_turns
@@ -3037,18 +3072,31 @@ class MonoAccountOverlay:
 
             if t_idx not in self._turn_disp_total:
                 self._turn_disp_total[t_idx] = float(t_info["total"]) if (char_changed or turns_reset) else 0.0
+            if t_idx not in self._turn_disp_single:
+                self._turn_disp_single[t_idx] = float(t_info["single_max"]) if (char_changed or turns_reset) else 0.0
 
             prev_info = prev_turns_data.get(t_idx)
+            prev_skills_map = {}
+            if prev_info:
+                for p_name, p_dmg, p_hits in (prev_info.get("skills") or ()):
+                    prev_skills_map[p_name] = (p_dmg, p_hits)
+
             if not char_changed and not turns_reset and vm["is_active"]:
                 if prev_info is None or t_info["total"] > prev_info["total"]:
-                    self._turn_blur_ttl[t_idx] = 0.14
+                    self._turn_hit_pulse[t_idx] = 1.0
 
-            for slot_idx, (sk_name, _sk_dmg, _sk_hits) in enumerate(skills):
+            for slot_idx, (sk_name, sk_dmg, sk_hits) in enumerate(skills):
                 tx = float(self.card_pad_x + slot_idx * (icon_sz + icon_gap))
                 key = (t_idx, sk_name)
                 new_icon_target_x[key] = tx
                 if key not in self._icon_cur_x:
                     self._icon_cur_x[key] = tx
+                if key not in self._skill_disp_dmg:
+                    self._skill_disp_dmg[key] = float(sk_dmg) if (char_changed or turns_reset) else 0.0
+                if not char_changed and not turns_reset and vm["is_active"]:
+                    prev_sk = prev_skills_map.get(sk_name)
+                    if prev_sk is None or sk_dmg > prev_sk[0] or sk_hits > prev_sk[1]:
+                        self._skill_hit_pulse[key] = 1.0
 
             cursor_y += card_h + self.card_gap
 
@@ -3063,10 +3111,14 @@ class MonoAccountOverlay:
             if k not in active_turns_set:
                 self._turn_cur_y.pop(k, None)
                 self._turn_disp_total.pop(k, None)
+                self._turn_disp_single.pop(k, None)
+                self._turn_hit_pulse.pop(k, None)
                 self._turn_blur_ttl.pop(k, None)
         for k in list(self._icon_cur_x.keys()):
             if k not in new_icon_target_x:
                 self._icon_cur_x.pop(k, None)
+                self._skill_disp_dmg.pop(k, None)
+                self._skill_hit_pulse.pop(k, None)
 
         if self._turn_order:
             content_h = int(cursor_y)
@@ -3124,6 +3176,14 @@ class MonoAccountOverlay:
             if self._floating_delta_age < self._floating_delta_dur:
                 still_animating = True
 
+        if self._total_hit_pulse > 0.0:
+            self._total_hit_pulse = max(0.0, self._total_hit_pulse - (dt / 0.25))
+            needs_recompose = True
+            if self._total_hit_pulse > 0.004:
+                still_animating = True
+            else:
+                self._total_hit_pulse = 0.0
+
         for t_idx in self._turn_order:
             target_y = self._turn_target_y.get(t_idx, 0.0)
             cur_y = self._turn_cur_y.get(t_idx, target_y)
@@ -3147,6 +3207,49 @@ class MonoAccountOverlay:
             elif cur_t != float(target_t):
                 self._turn_disp_total[t_idx] = float(target_t)
                 needs_recompose = True
+
+            target_s = self._turns_data[t_idx]["single_max"]
+            cur_s = self._turn_disp_single.get(t_idx, float(target_s))
+            ds_val = target_s - cur_s
+            single_eps = max(1.0, abs(target_s) * 0.0015)
+            if abs(ds_val) > single_eps:
+                self._turn_disp_single[t_idx] = cur_s + ds_val * num_factor
+                still_animating = True
+                needs_recompose = True
+            elif cur_s != float(target_s):
+                self._turn_disp_single[t_idx] = float(target_s)
+                needs_recompose = True
+
+            for sk_name, sk_dmg, _sk_hits in self._turns_data[t_idx]["skills"]:
+                skey = (t_idx, sk_name)
+                cur_sk = self._skill_disp_dmg.get(skey, float(sk_dmg))
+                dsk = sk_dmg - cur_sk
+                sk_eps = max(1.0, abs(sk_dmg) * 0.002)
+                if abs(dsk) > sk_eps:
+                    self._skill_disp_dmg[skey] = cur_sk + dsk * num_factor
+                    still_animating = True
+                    needs_recompose = True
+                elif cur_sk != float(sk_dmg):
+                    self._skill_disp_dmg[skey] = float(sk_dmg)
+                    needs_recompose = True
+
+        for t_idx in list(self._turn_hit_pulse.keys()):
+            rem = self._turn_hit_pulse[t_idx] - (dt / 0.22)
+            needs_recompose = True
+            if rem > 0.004:
+                self._turn_hit_pulse[t_idx] = rem
+                still_animating = True
+            else:
+                self._turn_hit_pulse.pop(t_idx, None)
+
+        for skey in list(self._skill_hit_pulse.keys()):
+            rem = self._skill_hit_pulse[skey] - (dt / 0.25)
+            needs_recompose = True
+            if rem > 0.004:
+                self._skill_hit_pulse[skey] = rem
+                still_animating = True
+            else:
+                self._skill_hit_pulse.pop(skey, None)
 
         for t_idx in list(self._turn_blur_ttl.keys()):
             rem = self._turn_blur_ttl[t_idx] - dt
@@ -3466,8 +3569,10 @@ class MonoAccountOverlay:
         # 3. Faixa vertical esquerda na cor do turno dentro do contorno arredondado
         strip_w = max(2, self._s(3, 2))
         left_strip = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        ImageDraw.Draw(left_strip).rectangle((0, 0, strip_w - 1, height), fill=(*accent, 245))
-        card_clipped.paste(left_strip, (0, 0), mask=card_mask)
+        ImageDraw.Draw(left_strip).rectangle((0, 0, strip_w - 1, height), fill=(*accent, 248))
+        strip_clipped = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        strip_clipped.paste(left_strip, (0, 0), mask=card_mask)
+        card_clipped = Image.alpha_composite(card_clipped, strip_clipped)
 
         # 4. Contorno fino arredondado de 1px
         border_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -3484,14 +3589,16 @@ class MonoAccountOverlay:
         in_mask = big_in.resize((width - 2, height - 2), Image.Resampling.LANCZOS)
         ring = card_mask.copy()
         ring.paste(0, (1, 1), mask=in_mask)
-        card_clipped.paste(border_img, (0, 0), mask=ring)
+        border_clipped = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        border_clipped.paste(border_img, (0, 0), mask=ring)
+        card_clipped = Image.alpha_composite(card_clipped, border_clipped)
 
         out.alpha_composite(card_clipped, (pad, pad))
 
-        # 5. Badge arredondado limpo (T1, T2, T3) nas proporções exatas do vídeo
-        bw = self._s(22, 15)
-        bh = self._s(15, 11)
-        bx = pad + self._s(8, 5)
+        # 5. Badge compacto (T1..T9 em 18x13, T10+ em 22x13) mantendo a fonte original
+        bw = self._s(18 if int(turn_idx) < 10 else 22, 14)
+        bh = self._s(13, 10)
+        bx = pad + self._s(7, 5)
         by = pad + self._s(7, 5)
         badge_img = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
         ImageDraw.Draw(badge_img).rounded_rectangle(
@@ -3516,35 +3623,135 @@ class MonoAccountOverlay:
         fill_rgb,
         anchor: str = "mm",
         blur_shadow: float = 1.4,
-        shadow_alpha: int = 205
+        shadow_alpha: int = 205,
+        stroke_width: int = 0,
+        stroke_rgb=(4, 6, 10),
+        glow_mode: str = "",
+        scale: float = 1.0
     ):
         ix, iy = int(round(x)), int(round(y))
         scaled_blur = round(blur_shadow * self.ui_scale, 1)
-        key = (text, id(font), tuple(fill_rgb), scaled_blur, int(shadow_alpha), anchor)
+        sw = max(0, int(stroke_width))
+        key = (text, id(font), tuple(fill_rgb), scaled_blur, int(shadow_alpha), anchor, sw, tuple(stroke_rgb) if sw else None, glow_mode)
         cached = self._text_sprite_cache.get(key)
         if cached is None:
             tmp = ImageDraw.Draw(Image.new("RGBA", (4, 4), (0, 0, 0, 0)))
-            bb = tmp.textbbox((0, 0), text, font=font, anchor=anchor)
-            pad = int(math.ceil(scaled_blur * 2.5)) + 3
+            bb = tmp.textbbox((0, 0), text, font=font, anchor=anchor, stroke_width=sw)
+            glow_pad = self._s(16, 10) if glow_mode == "total" else (self._s(7, 5) if glow_mode == "icon_dmg" else 0)
+            pad = int(math.ceil(scaled_blur * 2.5)) + sw + glow_pad + 3
             pw = max(4, (bb[2] - bb[0]) + pad * 2)
             ph = max(4, (bb[3] - bb[1]) + pad * 2)
             ox = pad - bb[0]
             oy = pad - bb[1]
             sprite = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
-            if shadow_alpha > 0:
-                sh_off = max(1, self._s(1, 1))
-                ImageDraw.Draw(sprite).text(
-                    (ox + sh_off, oy + sh_off), text, font=font, fill=(4, 5, 8, shadow_alpha), anchor=anchor
+
+            if glow_mode == "total":
+                # 1. Sombra profunda projetada por baixo para destaque e relevo
+                deep_sh = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+                sh_dy = max(2, self._s(3, 2))
+                ImageDraw.Draw(deep_sh).text(
+                    (ox, oy + sh_dy), text, font=font, fill=(2, 3, 6, 242), anchor=anchor,
+                    stroke_width=max(2, self._s(2, 2)), stroke_fill=(2, 3, 6, 235)
                 )
-                if scaled_blur > 0.2:
-                    sprite = sprite.filter(ImageFilter.GaussianBlur(radius=scaled_blur))
-            ImageDraw.Draw(sprite).text((ox, oy), text, font=font, fill=(*fill_rgb, 255), anchor=anchor)
+                deep_sh = deep_sh.filter(ImageFilter.GaussianBlur(radius=max(2.4, 3.6 * self.ui_scale)))
+                sprite = Image.alpha_composite(sprite, deep_sh)
+
+                # 2. Aura externa dourada suave
+                outer_glow = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+                ImageDraw.Draw(outer_glow).text(
+                    (ox, oy), text, font=font, fill=(252, 218, 118, 185), anchor=anchor,
+                    stroke_width=max(2, self._s(2, 2)), stroke_fill=(248, 206, 98, 155)
+                )
+                outer_glow = outer_glow.filter(ImageFilter.GaussianBlur(radius=max(3.0, 5.0 * self.ui_scale)))
+                sprite = Image.alpha_composite(sprite, outer_glow)
+
+                # 3. Halo interno champagne luminoso
+                inner_glow = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+                ImageDraw.Draw(inner_glow).text(
+                    (ox, oy), text, font=font, fill=(255, 246, 208, 165), anchor=anchor,
+                    stroke_width=max(1, self._s(1, 1)), stroke_fill=(255, 236, 168, 145)
+                )
+                inner_glow = inner_glow.filter(ImageFilter.GaussianBlur(radius=max(1.2, 2.0 * self.ui_scale)))
+                sprite = Image.alpha_composite(sprite, inner_glow)
+
+                # 4. Sombra de contato curta logo abaixo dos dígitos
+                contact_sh = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+                ImageDraw.Draw(contact_sh).text(
+                    (ox, oy + max(1, self._s(2, 1))), text, font=font, fill=(4, 5, 10, 235), anchor=anchor,
+                    stroke_width=sw, stroke_fill=(4, 5, 10, 235)
+                )
+                contact_sh = contact_sh.filter(ImageFilter.GaussianBlur(radius=max(0.8, 1.1 * self.ui_scale)))
+                sprite = Image.alpha_composite(sprite, contact_sh)
+
+                # 5. Contorno escuro fino + núcleo marfim luminoso com sheen dourado sutil
+                ImageDraw.Draw(sprite).text(
+                    (ox, oy), text, font=font, fill=(255, 254, 248, 255), anchor=anchor,
+                    stroke_width=sw, stroke_fill=(8, 10, 16, 242)
+                )
+                glyph_mask = Image.new("L", (pw, ph), 0)
+                ImageDraw.Draw(glyph_mask).text((ox, oy), text, font=font, fill=255, anchor=anchor)
+                grad = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+                gd = ImageDraw.Draw(grad)
+                y0_g = oy + bb[1]
+                y1_g = max(y0_g + 1, oy + bb[3])
+                for yy in range(max(0, y0_g), min(ph, y1_g + 1)):
+                    t = max(0.0, min(1.0, (yy - y0_g) / max(1, y1_g - y0_g)))
+                    col = _lerp_rgb((255, 255, 252), (255, 236, 174), t * 0.72)
+                    gd.line((0, yy, pw, yy), fill=(*col, 255))
+                grad_clipped = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+                grad_clipped.paste(grad, (0, 0), mask=glyph_mask)
+                sprite = Image.alpha_composite(sprite, grad_clipped)
+            elif glow_mode == "icon_dmg":
+                # Brilho dourado moderado (+30%) nos números abaixo das skills mantendo máxima nitidez
+                g_out = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+                ImageDraw.Draw(g_out).text(
+                    (ox, oy), text, font=font, fill=(255, 222, 118, 165), anchor=anchor
+                )
+                g_out = g_out.filter(ImageFilter.GaussianBlur(radius=max(1.2, 1.65 * self.ui_scale)))
+                sprite = Image.alpha_composite(sprite, g_out)
+
+                g_in = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+                ImageDraw.Draw(g_in).text(
+                    (ox, oy), text, font=font, fill=(255, 246, 200, 125), anchor=anchor
+                )
+                g_in = g_in.filter(ImageFilter.GaussianBlur(radius=max(0.6, 0.85 * self.ui_scale)))
+                sprite = Image.alpha_composite(sprite, g_in)
+
+                sh_layer = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+                ImageDraw.Draw(sh_layer).text((ox, oy + 1), text, font=font, fill=(4, 5, 8, 225), anchor=anchor)
+                sprite = Image.alpha_composite(sprite, sh_layer)
+
+                ImageDraw.Draw(sprite).text((ox, oy), text, font=font, fill=(255, 253, 238, 255), anchor=anchor)
+            else:
+                if shadow_alpha > 0:
+                    sh_off = max(1, self._s(1, 1))
+                    ImageDraw.Draw(sprite).text(
+                        (ox + sh_off, oy + sh_off), text, font=font,
+                        fill=(4, 5, 8, shadow_alpha), anchor=anchor,
+                        stroke_width=sw, stroke_fill=(4, 5, 8, shadow_alpha) if sw else None
+                    )
+                    if scaled_blur > 0.2:
+                        sprite = sprite.filter(ImageFilter.GaussianBlur(radius=scaled_blur))
+                if sw > 0:
+                    ImageDraw.Draw(sprite).text(
+                        (ox, oy), text, font=font, fill=(*fill_rgb, 255), anchor=anchor,
+                        stroke_width=sw, stroke_fill=(*stroke_rgb, 245)
+                    )
+                else:
+                    ImageDraw.Draw(sprite).text((ox, oy), text, font=font, fill=(*fill_rgb, 255), anchor=anchor)
             if len(self._text_sprite_cache) > 320:
                 self._text_sprite_cache.clear()
             cached = (sprite, ox, oy)
             self._text_sprite_cache[key] = cached
 
         sp_img, ox, oy = cached
+        if abs(scale - 1.0) > 0.008:
+            sc = max(0.65, min(1.35, float(scale)))
+            nw = max(4, int(round(sp_img.width * sc)))
+            nh = max(4, int(round(sp_img.height * sc)))
+            sp_img = sp_img.resize((nw, nh), Image.Resampling.BILINEAR)
+            ox = int(round(ox * sc))
+            oy = int(round(oy * sc))
         dx0 = ix - ox
         dy0 = iy - oy
         sx0 = max(0, -dx0)
@@ -3568,8 +3775,8 @@ class MonoAccountOverlay:
 
         # Fontes calibradas exatamente no vídeo em 1080p e escaladas por self.ui_scale
         f_total = _FontCache.get("ui_bold", self._s(24, 14))
-        f_turn_dmg = _FontCache.get("ui_bold", self._s(11, 8))
-        f_turn_sub = _FontCache.get("ui_reg", self._s(8, 6))
+        f_turn_dmg = _FontCache.get("ui_black", self._s(11, 8))
+        f_turn_sub = _FontCache.get("ui_semi", self._s(8, 6))
         f_icon_dmg = _FontCache.get("ui_bold", self._s(8, 6))
         f_icon_hit = _FontCache.get("ui_bold", self._s(7, 6))
         f_rec_lbl = _FontCache.get("ui_bold", self._s(7, 6))
@@ -3579,6 +3786,7 @@ class MonoAccountOverlay:
         f_sub_info = _FontCache.get("ui_semi", self._s(9, 7))
         f_pct = _FontCache.get("ui_semi", self._s(9, 7))
         f_delta = _FontCache.get("ui_bold", self._s(10, 7))
+        float_stroke = max(1, self._s(1, 1))
 
         # ---------- 1. Cards de turno (até 3 linhas: turno atual + 2 últimos) ----------
         cards_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -3623,18 +3831,23 @@ class MonoAccountOverlay:
                         source=(sx0, sy0, sx1, sy1)
                     )
 
-                # Cabeçalho à direita do card: "1 424 157 dano" + "1 alvo : 382 108"
+                # Cabeçalho à direita do card: "95.804 dano" + "1 alvo : 95.804"
                 t_info = self._turns_data[t_idx]
                 disp_turn_dmg = int(round(self._turn_disp_total.get(t_idx, t_info["total"])))
+                disp_turn_single = int(round(self._turn_disp_single.get(t_idx, t_info["single_max"])))
+                t_pulse = self._turn_hit_pulse.get(t_idx, 0.0)
+                t_scale = 1.0 + (0.08 * math.sin(t_pulse * math.pi)) if t_pulse > 0.004 else 1.0
+                t_col = _lerp_rgb(MONO_COLOR_TEXT_MAIN, (255, 232, 154), t_pulse * 0.55) if t_pulse > 0.004 else MONO_COLOR_TEXT_MAIN
                 self._draw_shadow_text(
                     cards_layer, card_x + card_w - self._s(8, 5), card_y + self._s(11, 7),
-                    f"{format_thousands(disp_turn_dmg)} dano",
-                    f_turn_dmg, MONO_COLOR_TEXT_WHITE, anchor="rm", blur_shadow=1.0
+                    f"{format_thousands_dot(disp_turn_dmg)} dano",
+                    f_turn_dmg, t_col, anchor="rm", blur_shadow=0.45, shadow_alpha=225,
+                    scale=t_scale
                 )
                 self._draw_shadow_text(
                     cards_layer, card_x + card_w - self._s(8, 5), card_y + self._s(22, 15),
-                    f"1 alvo : {format_thousands(t_info['single_max'])}",
-                    f_turn_sub, MONO_COLOR_TEXT_MUTED, anchor="rm", blur_shadow=0.6, shadow_alpha=170
+                    f"1 alvo : {format_thousands_dot(disp_turn_single)}",
+                    f_turn_sub, MONO_COLOR_TEXT_MUTED, anchor="rm", blur_shadow=0.35, shadow_alpha=215
                 )
 
                 # Linha única horizontal de ícones
@@ -3643,20 +3856,32 @@ class MonoAccountOverlay:
                 is_blurring = (self._turn_blur_ttl.get(t_idx, 0.0) > 0.0)
 
                 for sk_name, sk_dmg, sk_hits in t_info["skills"]:
-                    rel_x = self._icon_cur_x.get((t_idx, sk_name))
+                    skey = (t_idx, sk_name)
+                    rel_x = self._icon_cur_x.get(skey)
                     if rel_x is None:
                         continue
                     ix = int(round(card_x + rel_x))
+                    sk_pulse = self._skill_hit_pulse.get(skey, 0.0)
+                    sk_ease = math.sin(sk_pulse * math.pi) if sk_pulse > 0.004 else 0.0
                     ic_pil = self.icon_manager.get_icon_pil(sk_name, size=icon_sz, blurred=is_blurring, breed_id=getattr(self, "active_breed_id", None))
-                    dx0 = ix - ic_pad
-                    dy0 = iy - ic_pad
+                    if sk_ease > 0.01 and not is_blurring:
+                        ic_sc = 1.0 + (0.12 * sk_ease)
+                        nw = max(4, int(round(ic_pil.width * ic_sc)))
+                        nh = max(4, int(round(ic_pil.height * ic_sc)))
+                        ic_draw = ic_pil.resize((nw, nh), Image.Resampling.BILINEAR)
+                        dx0 = ix - ic_pad - ((nw - ic_pil.width) // 2)
+                        dy0 = iy - ic_pad - ((nh - ic_pil.height) // 2)
+                    else:
+                        ic_draw = ic_pil
+                        dx0 = ix - ic_pad
+                        dy0 = iy - ic_pad
                     isx0 = max(0, -dx0)
                     isy0 = max(0, -dy0)
-                    isx1 = min(ic_pil.width, w - dx0)
-                    isy1 = min(ic_pil.height, h - dy0)
+                    isx1 = min(ic_draw.width, w - dx0)
+                    isy1 = min(ic_draw.height, h - dy0)
                     if isx1 > isx0 and isy1 > isy0:
                         cards_layer.alpha_composite(
-                            ic_pil,
+                            ic_draw,
                             dest=(max(0, dx0), max(0, dy0)),
                             source=(isx0, isy0, isx1, isy1)
                         )
@@ -3681,12 +3906,17 @@ class MonoAccountOverlay:
                         if 0 <= bx1 and 0 <= by1 and bx1 + hb_img.width <= w and by1 + hb_img.height <= h:
                             cards_layer.alpha_composite(hb_img, (bx1, by1))
 
-                    # Dano compacto (702K, 313K, 237K) abaixo do ícone
+                    # Dano compacto (702K, 313K, 237K) abaixo do ícone com contagem suave + pulso dourado
+                    disp_sk_dmg = int(round(self._skill_disp_dmg.get(skey, sk_dmg)))
                     lbl_col = (140, 146, 158) if is_blurring else MONO_COLOR_TEXT_WHITE
+                    lbl_sc = 1.0 + (0.15 * sk_ease) if sk_ease > 0.01 else 1.0
+                    lbl_lift = int(round(sk_ease * self._s(1.5, 1))) if sk_ease > 0.01 else 0
                     self._draw_shadow_text(
-                        cards_layer, ix + icon_sz // 2, iy + icon_sz + self._s(7, 5),
-                        format_compact_damage(sk_dmg),
-                        f_icon_dmg, lbl_col, anchor="mm", blur_shadow=0.8
+                        cards_layer, ix + icon_sz // 2, iy + icon_sz + self._s(7, 5) - lbl_lift,
+                        format_compact_damage(disp_sk_dmg),
+                        f_icon_dmg, lbl_col, anchor="mm", blur_shadow=0.45,
+                        glow_mode="" if is_blurring else "icon_dmg",
+                        scale=lbl_sc
                     )
 
         clip_top = max(0, origin_y - self._s(5, 3))
@@ -3706,15 +3936,15 @@ class MonoAccountOverlay:
 
         self._draw_shadow_text(
             frame, rec_x + self.record_box_w - self._s(8, 5), rec_y + self._s(11, 7),
-            "RECORDE A BATER", f_rec_lbl, MONO_COLOR_TEXT_GOLD, anchor="rm", blur_shadow=0.6, shadow_alpha=170
+            "RECORDE A BATER", f_rec_lbl, MONO_COLOR_TEXT_GOLD, anchor="rm", blur_shadow=0.45, shadow_alpha=180
         )
         self._draw_shadow_text(
             frame, rec_x + self.record_box_w - self._s(8, 5), rec_y + self._s(27, 18),
-            rec_val_txt, f_rec_val, MONO_COLOR_TEXT_MAIN, anchor="rm", blur_shadow=1.0
+            rec_val_txt, f_rec_val, MONO_COLOR_TEXT_MAIN, anchor="rm", blur_shadow=0.45
         )
         self._draw_shadow_text(
             frame, rec_x + self.record_box_w - self._s(8, 5), rec_y + self._s(43, 29),
-            rec_char_txt, f_rec_char, (192, 178, 134), anchor="rm", blur_shadow=0.6, shadow_alpha=160
+            rec_char_txt, f_rec_char, (228, 212, 160), anchor="rm", blur_shadow=0.45, shadow_alpha=175
         )
 
         # ---------- 3. Total acumulado limpo + Delta + Subtítulos + Barra fina ----------
@@ -3722,23 +3952,31 @@ class MonoAccountOverlay:
 
         if self._floating_delta_val > 0 and self._floating_delta_age < self._floating_delta_dur:
             prog_f = self._floating_delta_age / self._floating_delta_dur
-            delta_y = self.header_base_y - self._s(4, 2) - (prog_f * self._s(12, 8))
-            fade_col = _lerp_rgb((242, 224, 152), (140, 132, 102), prog_f)
+            delta_y = self.header_base_y - self._s(4, 2) - (prog_f * self._s(14, 9))
+            fade_col = _lerp_rgb((255, 234, 158), (156, 144, 108), prog_f)
+            delta_sc = (0.86 + (prog_f / 0.18) * 0.24) if prog_f < 0.18 else (1.10 - ((prog_f - 0.18) / 0.82) * 0.14)
             self._draw_shadow_text(
                 frame, header_cx, delta_y,
-                f"+{format_thousands(self._floating_delta_val)}",
-                f_delta, fade_col, anchor="mm", blur_shadow=1.0, shadow_alpha=int(180 * (1.0 - prog_f))
+                f"+{format_thousands_dot(self._floating_delta_val)}",
+                f_delta, fade_col, anchor="mm", blur_shadow=1.0,
+                shadow_alpha=int(195 * (1.0 - prog_f)), stroke_width=float_stroke,
+                scale=delta_sc
             )
 
-        # Número principal em fonte sans-serif branca/creme com sombra suave
+        # Número principal separado por ponto (166.200) com brilho dourado + sombra destacada + pulso ao somar
+        tot_ease = math.sin(self._total_hit_pulse * math.pi) if self._total_hit_pulse > 0.004 else 0.0
+        tot_sc = 1.0 + (0.13 * tot_ease) if tot_ease > 0.01 else 1.0
         self._draw_shadow_text(
             frame, header_cx, self.header_base_y + self._s(16, 11),
-            format_thousands(int(round(self._disp_total))),
-            f_total, MONO_COLOR_TEXT_MAIN, anchor="mm", blur_shadow=2.0, shadow_alpha=225
+            format_thousands_dot(int(round(self._disp_total))),
+            f_total, MONO_COLOR_TEXT_MAIN, anchor="mm", blur_shadow=2.0, shadow_alpha=225,
+            stroke_width=float_stroke, glow_mode="total",
+            scale=tot_sc
         )
         self._draw_shadow_text(
             frame, header_cx, self.header_base_y + self._s(35, 24),
-            "Dano", f_sub_gold, MONO_COLOR_TEXT_GOLD, anchor="mm", blur_shadow=1.1
+            "Dano", f_sub_gold, MONO_COLOR_TEXT_GOLD, anchor="mm", blur_shadow=1.1,
+            stroke_width=float_stroke
         )
         if self._combat_targets_count > 0:
             alvos_lbl = "alvo" if self._combat_targets_count == 1 else "alvos"
@@ -3747,7 +3985,8 @@ class MonoAccountOverlay:
             sub_txt = f"Em 1 alvo: {format_thousands(self._combat_best_single_target)}"
         self._draw_shadow_text(
             frame, header_cx, self.header_base_y + self._s(48, 33),
-            sub_txt, f_sub_info, MONO_COLOR_TEXT_SUB, anchor="mm", blur_shadow=1.1
+            sub_txt, f_sub_info, MONO_COLOR_TEXT_SUB, anchor="mm", blur_shadow=1.1,
+            stroke_width=float_stroke
         )
 
         # Barra de progresso fina e limpa
@@ -3760,12 +3999,14 @@ class MonoAccountOverlay:
         pct_val = (self._target_total / shown_record * 100.0) if shown_record > 0 else (100.0 if self._target_total > 0 else 0.0)
         self._draw_shadow_text(
             frame, prog_x, prog_y + self._s(18, 12),
-            format_percent_ptbr(pct_val), f_pct, (212, 216, 224), anchor="lm", blur_shadow=0.8
+            format_percent_ptbr(pct_val), f_pct, (242, 245, 252), anchor="lm", blur_shadow=0.8,
+            stroke_width=float_stroke
         )
         rec_footer_txt = f"Recorde : {format_thousands(shown_record)}" if shown_record > 0 else "Recorde : —"
         self._draw_shadow_text(
             frame, right_edge, prog_y + self._s(18, 12),
-            rec_footer_txt, f_pct, (186, 182, 168), anchor="rm", blur_shadow=0.8
+            rec_footer_txt, f_pct, (232, 224, 194), anchor="rm", blur_shadow=0.8,
+            stroke_width=float_stroke
         )
 
         # Selo discreto 'AUTO' no canto superior esquerdo do mini-card quando Modo Heróis está ligado
