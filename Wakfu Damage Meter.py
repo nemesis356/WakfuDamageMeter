@@ -53,7 +53,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.0.6"
+APP_VERSION = "2.0.0.7"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
@@ -455,6 +455,7 @@ class FightState:
             self.last_cast_spell = None
             self.last_cast_is_crit = False
             self._cast_seq = 0
+            self._pending_noncrit_cast = None
             self._counted_cast_keys = set()
             self._last_hit_ctx = None
             self.last_damaged_ally = None
@@ -526,6 +527,14 @@ class FightState:
             if breed == target_breed and self._is_player_entity(name):
                 return name
         return None
+
+    def _mark_pending_noncrit_cast_eligible(self, caster: str):
+        pending = self._pending_noncrit_cast
+        if pending is not None and pending[0] == caster and pending[2] == self._cast_seq:
+            _, spell, _ = pending
+            self.casts_total[caster] += 1
+            self.skill_casts_total[caster][spell] += 1
+            self._pending_noncrit_cast = None
 
     def _resolve_caster_owner(self, name: str) -> str:
         if not name:
@@ -1446,6 +1455,8 @@ class FightState:
                                 else:
                                     origin = "direto"
                                 self.origin_damage[caster][origin] += amount
+                                if is_direct_cast:
+                                    self._mark_pending_noncrit_cast_eligible(caster)
 
                                 # Maior impacto (Max Hit) recombinando linha complementar (Armadura) do mesmo golpe
                                 hit_is_crit = (
@@ -1488,6 +1499,8 @@ class FightState:
                     else:
                         if is_ally_target:
                             self.healing[caster][turn_to_log] += amount
+                            if caster == self.current_caster:
+                                self._mark_pending_noncrit_cast_eligible(caster)
 
                     self.version += 1
                 elif received_updated:
@@ -1519,6 +1532,8 @@ class FightState:
                 if self._is_player_entity(caster):
                     self.characters.add(caster)
                     self.armor[caster][self.character_turn[caster]] += amount
+                    if caster == self.current_caster:
+                        self._mark_pending_noncrit_cast_eligible(caster)
                     self.last_update_ts = time.time()
                     self.version += 1
                 return
@@ -1638,13 +1653,18 @@ class FightState:
                     self._cast_seq += 1
                 self.active_raw_caster = raw_caster
                 self._last_hit_ctx = None
+                self._pending_noncrit_cast = None
 
                 if self._is_player_entity(caster) and not is_ignored_turn_bonus:
-                    self.casts_total[caster] += 1
-                    self.skill_casts_total[caster][spell] += 1
                     if is_crit_cast:
+                        self.casts_total[caster] += 1
+                        self.skill_casts_total[caster][spell] += 1
                         self.casts_crit[caster] += 1
                         self.skill_casts_crit[caster][spell] += 1
+                    else:
+                        # Skills ativas/utilitárias que não causam crítico (buffs, movimentação,
+                        # geração de recursos) só entram no denominador se produzirem dano, cura ou armadura.
+                        self._pending_noncrit_cast = (caster, spell, self._cast_seq)
 
                 if raw_caster == caster:
                     if self.active_turn_owner and self.active_turn_owner != caster:
@@ -1698,6 +1718,7 @@ class FightState:
                 self.last_cast_spell = None
                 self.last_cast_is_crit = False
                 self._last_hit_ctx = None
+                self._pending_noncrit_cast = None
                 self.version += 1
                 return
 
@@ -4221,7 +4242,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_6")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_0_7")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

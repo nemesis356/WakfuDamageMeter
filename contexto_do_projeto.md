@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v2.0.0.6`)
+# Dossiê Técnico — Wakfu Damage Meter (`v2.0.0.7`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.0.6`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.0.7`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 

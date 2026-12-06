@@ -702,7 +702,33 @@ def test_historico_combates(wdm):
     assert ski["element_damage"]["HeroKilorf"].get("Terra", 0) == 0, "Dano (Luz) (Terra) não deve contar como Terra!"
     all_ki_skills = {sk for t in ski["skill_damage"].get("HeroKilorf", {}).values() for sk in t}
     assert "Conflagração" not in all_ki_skills and "Braseiro" not in all_ki_skills and "Efeito Indireto" not in all_ki_skills, f"Bônus de turno vazou para skills: {all_ki_skills}"
-    assert ski["casts_total"].get("HeroKilorf") == 2, f"Braseiro não deve contar em casts_total: {ski['casts_total']}"
+    assert ski["casts_total"].get("HeroKilorf") == 1, f"Apenas Cutilada (com dano direto) deve contar em casts_total: {ski['casts_total']}"
+
+    # Regressão: Skills ativas/utilitárias que não causam crítico (ex: Huppermago com 100% CC)
+    # não devem entrar no denominador de casts_total e derrubar a taxa de crítico.
+    fs_hup = wdm.FightState()
+    fs_hup.process_line("INFO 16:00:00,000 - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_hup.process_line("INFO 16:00:00,010 - [_FL_] fightId=55555 HeroHupper breed : 16 [90001] isControlledByAI=false", suppress_callbacks=True)
+    fs_hup.process_line("INFO 16:00:00,020 - [_FL_] fightId=55555 MobAlvo breed : 999 [90002] isControlledByAI=true", suppress_callbacks=True)
+    # Skills ativas sem crítico (não causam dano/cura/armadura)
+    fs_hup.process_line("INFO 16:00:01,000 - [Registro de Lutas] HeroHupper lança Coração de Fogo.", suppress_callbacks=True)
+    fs_hup.process_line("INFO 16:00:01,010 - [Registro de Lutas] HeroHupper: Coração de Fogo (Nív. 1)", suppress_callbacks=True)
+    fs_hup.process_line("INFO 16:00:01,100 - [Registro de Lutas] HeroHupper lança Quadramento.", suppress_callbacks=True)
+    fs_hup.process_line("INFO 16:00:01,200 - [Registro de Lutas] HeroHupper lança Princípio Valere.", suppress_callbacks=True)
+    # Skills de dano com 100% CC
+    fs_hup.process_line("INFO 16:00:02,000 - [Registro de Lutas] HeroHupper lança Flecha de Luz. (Crítico)", suppress_callbacks=True)
+    fs_hup.process_line("INFO 16:00:02,010 - [Registro de Lutas] MobAlvo: -2.500 PV (Luz) (Fogo)", suppress_callbacks=True)
+    fs_hup.process_line("INFO 16:00:02,500 - [Registro de Lutas] HeroHupper lança Raio Crepuscular. (Crítico)", suppress_callbacks=True)
+    fs_hup.process_line("INFO 16:00:02,510 - [Registro de Lutas] MobAlvo: -3.200 PV (Luz) (Fogo)", suppress_callbacks=True)
+    shup = fs_hup.snapshot()
+    assert shup["casts_total"].get("HeroHupper") == 2, f"Skills ativas do Huppermago não devem contar em casts_total: {shup['casts_total']}"
+    assert shup["casts_crit"].get("HeroHupper") == 2, f"Críticos do Huppermago incorretos: {shup['casts_crit']}"
+    # Se lançar uma skill de dano sem crítico, ela DEVE contar no denominador (2/3 = 66.7%)
+    fs_hup.process_line("INFO 16:00:03,000 - [Registro de Lutas] HeroHupper lança Flecha de Luz.", suppress_callbacks=True)
+    fs_hup.process_line("INFO 16:00:03,010 - [Registro de Lutas] MobAlvo: -1.800 PV (Luz) (Fogo)", suppress_callbacks=True)
+    shup2 = fs_hup.snapshot()
+    assert shup2["casts_total"].get("HeroHupper") == 3, f"Skill de dano sem crítico deve contar em casts_total: {shup2['casts_total']}"
+    assert shup2["casts_crit"].get("HeroHupper") == 2, f"Críticos não devem mudar em hit normal: {shup2['casts_crit']}"
 
     import modo_monoconta as _mm_ic
     _ic_mgr = _mm_ic.SkillIconManager(REPO_DIR)
