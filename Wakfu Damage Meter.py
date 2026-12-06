@@ -53,7 +53,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.1.0"
+APP_VERSION = "2.0.2.0"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
@@ -2671,6 +2671,7 @@ class OverlayApp:
         self.mono_scale_var = tk.IntVar(value=100)
         self.mono_party_rail_scale_var = tk.IntVar(value=100)
         self.hotkey_var = tk.StringVar(value="ctrl+f12")
+        self.dashboard_hotkey_var = tk.StringVar(value="ctrl+f11")
 
         self._avatar_cache = {}
         self._avatar_dir_index = {}
@@ -2721,6 +2722,8 @@ class OverlayApp:
 
         self.hotkey_manager = CustomHotkeyManager(callback=self._request_clickthrough_toggle)
         self.hotkey_manager.update_hotkey(self.hotkey_var.get())
+        self.dashboard_hotkey_manager = CustomHotkeyManager(callback=self._request_open_dashboard)
+        self.dashboard_hotkey_manager.update_hotkey(self.dashboard_hotkey_var.get())
 
         self.tray_icon = Win32TrayIcon(
             tooltip=f"Wakfu Damage Meter v{APP_VERSION}",
@@ -3448,6 +3451,7 @@ del "%~f0"
                 }
             if "log_path" in data: self.log_path_var.set(data["log_path"])
             if "hotkey" in data: self.hotkey_var.set(data["hotkey"])
+            if "dashboard_hotkey" in data: self.dashboard_hotkey_var.set(data["dashboard_hotkey"])
             self.classic_opacity_percent = max(10, min(100, int(data.get("opacity_percent", 10))))
             self.opacity_var.set(100 if self.display_mode == "monoconta" else self.classic_opacity_percent)
             self.classic_scale_percent = self._clamp_scale_percent(data.get("classic_scale_percent", 100))
@@ -3502,6 +3506,7 @@ del "%~f0"
                 "dashboard_ignored_monsters": list(dash_prefs.get("ignored_monsters") or []),
                 "log_path": self.log_path_var.get(),
                 "hotkey": self.hotkey_var.get(),
+                "dashboard_hotkey": self.dashboard_hotkey_var.get(),
                 "known_classes": known_classes,
                 "known_ai": known_ai
             }, ensure_ascii=False, indent=2)
@@ -4086,6 +4091,19 @@ del "%~f0"
         self.hotkey_manager.update_hotkey(new_hk)
         self._save_config()
 
+    def _request_open_dashboard(self):
+        try:
+            self.root.after(0, self._open_dashboard)
+        except Exception:
+            pass
+
+    def _update_dashboard_hotkey(self):
+        new_hk = self.dashboard_hotkey_var.get().strip().lower()
+        self.dashboard_hotkey_var.set(new_hk)
+        if hasattr(self, "dashboard_hotkey_manager") and self.dashboard_hotkey_manager:
+            self.dashboard_hotkey_manager.update_hotkey(new_hk)
+        self._save_config()
+
     def _choose_path(self, parent_win):
         self._modal_dialog_open = True
         try:
@@ -4198,6 +4216,9 @@ del "%~f0"
             if hasattr(self, "hotkey_manager") and self.hotkey_manager:
                 try: self.hotkey_manager.stop()
                 except Exception: pass
+            if hasattr(self, "dashboard_hotkey_manager") and self.dashboard_hotkey_manager:
+                try: self.dashboard_hotkey_manager.stop()
+                except Exception: pass
             if getattr(self, "mono_overlay", None) is not None:
                 try: self.mono_overlay.cleanup()
                 except Exception: pass
@@ -4242,7 +4263,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_1_0")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_2_0")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

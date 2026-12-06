@@ -1,6 +1,16 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.1.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.2.0`).
+
+## [2.0.2.0] - 2026-12-06
+
+### Adicionado
+* **Atalho global da Dashboard (`Wakfu Damage Meter.py` + `janela_configuracoes.py`):** adicionado atalho global padrão **`ctrl+f11`** para abrir/focar a Dashboard diretamente de qualquer janela, com campo configurável e botão **Capturar** logo abaixo do atalho de click-through nas Configurações.
+
+### Melhorado
+* **Descrição do Click-through (`janela_configuracoes.py`):** adicionada descrição curta e direta (*"Trava o painel para clicar através dele no jogo."*) abaixo do título do atalho de click-through.
+
+---
 
 ## [2.0.1.0] - 2026-12-06
 
