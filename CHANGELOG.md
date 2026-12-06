@@ -1,6 +1,13 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.5.1`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.5.2`).
+
+## [2.0.5.2] - 2026-12-06
+
+### Corrigido
+* **Atualizador 100% silencioso sem janela de CMD (`Wakfu Damage Meter.py`):** removida a combinação conflitante `CREATE_NO_WINDOW | DETACHED_PROCESS`, passando a usar `CREATE_NO_WINDOW` + `STARTUPINFO(SW_HIDE)` + `DEVNULL` e `ping` no lugar de `timeout`, eliminando completamente o aparecimento da janela do terminal ao aplicar atualizações.
+
+---
 
 ## [2.0.5.1] - 2026-12-06
 

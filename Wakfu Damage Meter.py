@@ -55,7 +55,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.5.1"
+APP_VERSION = "2.0.5.2"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
@@ -3272,21 +3272,28 @@ class OverlayApp:
 
             bat_content = f"""@echo off
 cd /d "{BASE_DIR}"
-timeout /t 2 /nobreak > NUL
+ping 127.0.0.1 -n 3 > NUL
 xcopy /E /Y /C "update_temp_dir\\Wakfu Damage Meter\\*" ".\\*" > NUL 2>&1
 rmdir /S /Q "update_temp_dir" > NUL 2>&1
 del /Q "update_temp.zip" > NUL 2>&1
 start "" "Wakfu Damage Meter.exe"
-del "%~f0"
+del "%~f0" > NUL 2>&1
 """
             with open(bat_path, "w", encoding="utf-8") as bat_file:
                 bat_file.write(bat_content)
 
-            creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+            creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
             subprocess.Popen(
                 ["cmd.exe", "/c", bat_path],
                 cwd=BASE_DIR,
+                startupinfo=si,
                 creationflags=creation_flags,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 close_fds=True,
             )
             self.root.after(450, self._quit_app)
@@ -4284,7 +4291,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_5_1")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_5_2")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()
