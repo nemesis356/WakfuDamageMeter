@@ -1407,11 +1407,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
               <div class="chart-sub-row">
                 <div class="panel-sub" id="chartSub">Dano da equipe por turno</div>
                 <div class="chart-nav" id="chartNav" aria-label="Navegar turnos">
-                  <button id="btnTurnPrevPage" title="Voltar 9 turnos">&laquo;</button>
+                  <button id="btnTurnPrevPage" title="Voltar 6 turnos">&laquo;</button>
                   <button id="btnTurnPrev" title="Voltar 1 turno">&lsaquo;</button>
                   <span class="chart-nav-range" id="chartNavRange"></span>
                   <button id="btnTurnNext" title="Avançar 1 turno">&rsaquo;</button>
-                  <button id="btnTurnNextPage" title="Avançar 9 turnos">&raquo;</button>
+                  <button id="btnTurnNextPage" title="Avançar 6 turnos">&raquo;</button>
                 </div>
               </div>
             </div>
@@ -1538,7 +1538,7 @@ function saveChartVisible() {
     localStorage.setItem("wdm_chart_vis_by_char", JSON.stringify(chartVisibleByChar));
   } catch (e) {}
 }
-const CHART_MAX_TURNS = 9;
+const CHART_MAX_TURNS = 6;
 let chartWindowEnd = null;
 let chartWindowFightId = null;
 let drillTab = "skills";
@@ -2045,8 +2045,8 @@ function renderChart(f) {
   const chartSubEl = document.getElementById("chartSub");
   chartSubEl.innerHTML = `
     <span class="chart-legend-inline">
-      <span class="cl-item${vis.team ? '' : ' off'}" data-series="team" title="Clique para mostrar/ocultar"><span class="cl-dot team"></span>Equipe</span>
-      ${selChar ? `<span class="cl-item${vis.char ? '' : ' off'}" data-series="char" title="Clique para mostrar/ocultar"><span class="cl-dot char"></span>${escHtml(selChar.name)}</span>` : ''}
+      <span class="cl-item${vis.team ? '' : ' off'}" data-series="team" title="Dano total da equipe (clique para mostrar/ocultar)"><span class="cl-dot team"></span>Equipe</span>
+      ${selChar ? `<span class="cl-item${vis.char ? '' : ' off'}" data-series="char" title="Dano causado por ${escHtml(selChar.name)} (clique para mostrar/ocultar)"><span class="cl-dot char"></span>Dano</span>` : ''}
       ${selChar ? `<span class="cl-item${vis.armor ? '' : ' off'}" data-series="armor" title="Armadura gerada por ${escHtml(selChar.name)} (clique para mostrar/ocultar)"><span class="cl-dot armor"></span>Armadura</span>` : ''}
       ${selChar ? `<span class="cl-item${vis.heal ? '' : ' off'}" data-series="heal" title="Vida / Cura realizada por ${escHtml(selChar.name)} (clique para mostrar/ocultar)"><span class="cl-dot heal"></span>Vida</span>` : ''}
     </span>

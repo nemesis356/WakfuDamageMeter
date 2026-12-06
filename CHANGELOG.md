@@ -1,6 +1,16 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.5.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.5.1`).
+
+## [2.0.5.1] - 2026-12-06
+
+### Corrigido
+* **Legenda da *Evolução por turno* (`dashboard_combates.py`):** corrigido o rótulo do marcador amarelo para exibir **`Dano`** em vez do nome do personagem (mantendo o nome no tooltip).
+
+### Melhorado
+* **Janela de 6 turnos no gráfico (`dashboard_combates.py`):** ajustado o limite simultâneo da *Evolução por turno* de 9 para **6 turnos** (com salto de 6 em 6 nas setas `«`/`»`) para maior espaçamento e legibilidade dos números e curvas.
+
+---
 
 ## [2.0.5.0] - 2026-12-06
 
