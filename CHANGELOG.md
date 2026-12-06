@@ -1,6 +1,14 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.4.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.5.0`).
+
+## [2.0.5.0] - 2026-12-06
+
+### Melhorado
+* **Gráfico *Evolução por turno* ampliado e mais inteligente (`dashboard_combates.py`):** cabeçalho reorganizado em 2 linhas enxutas para maximizar a área útil do gráfico; seleção de métricas (`Equipe`, personagem, `Armadura`, `Vida`) agora é salva **por personagem** com **Equipe** desmarcada por padrão; rótulos numéricos passam a destacar **turno a turno** a métrica visível de maior valor naquele turno (permitindo acompanhar facilmente cura e armadura de suportes).
+* **Janela de atualização 100% arredondada com destaques brilhantes (`janela_atualizacao.py`):** botões, pílula de versão, card de instalação automática, card de erro, botão de fechar e barra de progresso redesenhados em Pillow 4× anti-serrilhado no estilo Obsidiana & Ouro, com barras conectoras progressivas entre `Baixar ━━━ Extrair ━━━ Aplicar` que preenchem em dourado e acendem em verde esmeralda ao conectar cada etapa.
+
+---
 
 ## [2.0.4.0] - 2026-12-06
 

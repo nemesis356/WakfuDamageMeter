@@ -937,7 +937,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   /* ================= RIGHT COLUMN ================= */
   .right-col {
     display: grid;
-    grid-template-rows: 274px 1fr;
+    grid-template-rows: 292px 1fr;
     gap: 16px;
     min-height: 0;
   }
@@ -970,22 +970,46 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     font-weight: 600;
   }
 
-  .chart-head-right {
+  .panel-head.chart-panel-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 11px 16px 8px;
+  }
+  .chart-top-row {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .chart-sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
-    flex-shrink: 0;
+    min-height: 22px;
+  }
+  .chart-sub-row .panel-sub {
+    margin-top: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .chart-sub-row .chart-legend-inline {
+    flex-wrap: nowrap;
+    gap: 10px;
+    white-space: nowrap;
   }
   .chart-nav {
     display: none;
     align-items: center;
-    gap: 2px;
+    gap: 1px;
     background: #0B111B;
     border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 2px 4px;
-    font-size: 11.5px;
+    border-radius: 999px;
+    padding: 1px 4px;
+    font-size: 11px;
     color: var(--text-secondary);
+    flex-shrink: 0;
   }
   .chart-nav.visible { display: inline-flex; }
   .chart-nav button {
@@ -996,7 +1020,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     font-size: 12px;
     font-weight: 700;
     padding: 2px 5px;
-    border-radius: 4px;
+    border-radius: 999px;
     cursor: pointer;
     line-height: 1;
     transition: background-color 120ms ease, color 120ms ease;
@@ -1020,10 +1044,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   .chart-wrap {
     flex: 1;
-    padding: 8px 14px 10px;
+    padding: 4px 10px 6px;
     display: flex;
-    align-items: center;
-    justify-content: center;
+    align-items: stretch;
+    justify-content: stretch;
     min-height: 0;
   }
   .chart-wrap svg { width: 100%; height: 100%; display: block; }
@@ -1372,22 +1396,22 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
         <div class="right-col">
           <div class="panel">
-            <div class="panel-head">
-              <div>
+            <div class="panel-head chart-panel-head">
+              <div class="chart-top-row">
                 <h2 class="panel-title">Evolução por turno</h2>
-                <div class="panel-sub" id="chartSub">Dano da equipe por turno</div>
+                <div class="mini-seg">
+                  <button id="btnBurst" class="active">Por turno</button>
+                  <button id="btnCumul">Acumulado</button>
+                </div>
               </div>
-              <div class="chart-head-right">
+              <div class="chart-sub-row">
+                <div class="panel-sub" id="chartSub">Dano da equipe por turno</div>
                 <div class="chart-nav" id="chartNav" aria-label="Navegar turnos">
                   <button id="btnTurnPrevPage" title="Voltar 9 turnos">&laquo;</button>
                   <button id="btnTurnPrev" title="Voltar 1 turno">&lsaquo;</button>
                   <span class="chart-nav-range" id="chartNavRange"></span>
                   <button id="btnTurnNext" title="Avançar 1 turno">&rsaquo;</button>
                   <button id="btnTurnNextPage" title="Avançar 9 turnos">&raquo;</button>
-                </div>
-                <div class="mini-seg">
-                  <button id="btnBurst" class="active">Por turno</button>
-                  <button id="btnCumul">Acumulado</button>
                 </div>
               </div>
             </div>
@@ -1497,7 +1521,23 @@ let activeFilter = "all";
 let searchQuery = "";
 let barMode = "origin";
 let chartMode = "burst";
-const chartVisible = { team: true, char: true, armor: true, heal: true };
+let chartVisibleByChar = {};
+try {
+  const savedVis = JSON.parse(localStorage.getItem("wdm_chart_vis_by_char") || "{}");
+  if (savedVis && typeof savedVis === "object") chartVisibleByChar = savedVis;
+} catch (e) {}
+function getChartVisible(charName) {
+  const key = charName || "__default__";
+  if (!chartVisibleByChar[key]) {
+    chartVisibleByChar[key] = { team: false, char: true, armor: true, heal: true };
+  }
+  return chartVisibleByChar[key];
+}
+function saveChartVisible() {
+  try {
+    localStorage.setItem("wdm_chart_vis_by_char", JSON.stringify(chartVisibleByChar));
+  } catch (e) {}
+}
 const CHART_MAX_TURNS = 9;
 let chartWindowEnd = null;
 let chartWindowFightId = null;
@@ -2000,42 +2040,67 @@ function renderChart(f) {
     }
   }
 
-  let peakIdx = 0;
-  pointsData.forEach((p, idx) => {
-    if (p.teamVal > pointsData[peakIdx].teamVal) peakIdx = idx;
-  });
+  const vis = getChartVisible(selChar ? selChar.name : null);
 
   const chartSubEl = document.getElementById("chartSub");
   chartSubEl.innerHTML = `
     <span class="chart-legend-inline">
-      <span class="cl-item${chartVisible.team ? '' : ' off'}" data-series="team" title="Clique para mostrar/ocultar"><span class="cl-dot team"></span>Equipe</span>
-      ${selChar ? `<span class="cl-item${chartVisible.char ? '' : ' off'}" data-series="char" title="Clique para mostrar/ocultar"><span class="cl-dot char"></span>${escHtml(selChar.name)}</span>` : ''}
-      ${selChar ? `<span class="cl-item${chartVisible.armor ? '' : ' off'}" data-series="armor" title="Armadura gerada por ${escHtml(selChar.name)} (clique para mostrar/ocultar)"><span class="cl-dot armor"></span>Armadura</span>` : ''}
-      ${selChar ? `<span class="cl-item${chartVisible.heal ? '' : ' off'}" data-series="heal" title="Vida / Cura realizada por ${escHtml(selChar.name)} (clique para mostrar/ocultar)"><span class="cl-dot heal"></span>Vida</span>` : ''}
+      <span class="cl-item${vis.team ? '' : ' off'}" data-series="team" title="Clique para mostrar/ocultar"><span class="cl-dot team"></span>Equipe</span>
+      ${selChar ? `<span class="cl-item${vis.char ? '' : ' off'}" data-series="char" title="Clique para mostrar/ocultar"><span class="cl-dot char"></span>${escHtml(selChar.name)}</span>` : ''}
+      ${selChar ? `<span class="cl-item${vis.armor ? '' : ' off'}" data-series="armor" title="Armadura gerada por ${escHtml(selChar.name)} (clique para mostrar/ocultar)"><span class="cl-dot armor"></span>Armadura</span>` : ''}
+      ${selChar ? `<span class="cl-item${vis.heal ? '' : ' off'}" data-series="heal" title="Vida / Cura realizada por ${escHtml(selChar.name)} (clique para mostrar/ocultar)"><span class="cl-dot heal"></span>Vida</span>` : ''}
     </span>
   `;
   chartSubEl.querySelectorAll(".cl-item[data-series]").forEach(el => {
     el.onclick = () => {
       const k = el.dataset.series;
-      if (k in chartVisible) {
-        chartVisible[k] = !chartVisible[k];
+      if (k in vis) {
+        vis[k] = !vis[k];
+        saveChartVisible();
         renderChart(f);
       }
     };
   });
 
-  const W = 456, H = 204;
-  const padL = 50, padR = 28, padT = 26, padB = 34;
+  // Determina qual métrica visível possui o maior valor (ela exibe os números por turno)
+  const metricCandidates = [];
+  if (vis.team) {
+    metricCandidates.push({ key: "team", max: Math.max(0, ...pointsData.map(p => p.teamVal)) });
+  }
+  if (selChar && vis.char) {
+    metricCandidates.push({ key: "char", max: Math.max(0, ...pointsData.map(p => p.charVal)) });
+  }
+  if (selChar && vis.armor) {
+    metricCandidates.push({ key: "armor", max: Math.max(0, ...pointsData.map(p => p.armorVal)) });
+  }
+  if (selChar && vis.heal) {
+    metricCandidates.push({ key: "heal", max: Math.max(0, ...pointsData.map(p => p.healVal)) });
+  }
+  let primaryKey = null;
+  if (metricCandidates.length > 0) {
+    primaryKey = metricCandidates.reduce((best, cur) => (cur.max > best.max ? cur : best), metricCandidates[0]).key;
+  }
+
+  let peakIdx = 0;
+  if (primaryKey) {
+    const valKey = primaryKey === "team" ? "teamVal" : primaryKey === "char" ? "charVal" : primaryKey === "armor" ? "armorVal" : "healVal";
+    pointsData.forEach((p, idx) => {
+      if (p[valKey] > pointsData[peakIdx][valKey]) peakIdx = idx;
+    });
+  }
+
+  const W = 520, H = 198;
+  const padL = 44, padR = 16, padT = 22, padB = 26;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
   const baseY = padT + plotH;
 
   const visibleVals = [1];
   pointsData.forEach(p => {
-    if (chartVisible.team) visibleVals.push(p.teamVal);
-    if (selChar && chartVisible.char) visibleVals.push(p.charVal);
-    if (selChar && chartVisible.armor) visibleVals.push(p.armorVal);
-    if (selChar && chartVisible.heal) visibleVals.push(p.healVal);
+    if (vis.team) visibleVals.push(p.teamVal);
+    if (selChar && vis.char) visibleVals.push(p.charVal);
+    if (selChar && vis.armor) visibleVals.push(p.armorVal);
+    if (selChar && vis.heal) visibleVals.push(p.healVal);
   });
   const maxVal = Math.max(...visibleVals) * 1.18;
 
@@ -2051,7 +2116,7 @@ function renderChart(f) {
     `;
   }
 
-  const insetX = 20;
+  const insetX = 16;
   const usableW = Math.max(1, plotW - insetX * 2);
   const xFor = (i) =>
     pointsData.length === 1
@@ -2085,7 +2150,7 @@ function renderChart(f) {
 
   let bodyHtml = "";
 
-  if (isBurst && chartVisible.team && teamPts[peakIdx] && teamPts.length > 1) {
+  if (isBurst && primaryKey && teamPts[peakIdx] && teamPts.length > 1) {
     const px = teamPts[peakIdx].x;
     bodyHtml += `
       <line x1="${px.toFixed(1)}" y1="${padT - 4}" x2="${px.toFixed(1)}" y2="${baseY}"
@@ -2093,7 +2158,7 @@ function renderChart(f) {
     `;
   }
 
-  if (chartVisible.team) {
+  if (vis.team) {
     if (teamPts.length >= 2) {
       const tLine = smoothCurvePath(teamPts);
       const tArea = `${tLine} L ${teamPts[teamPts.length - 1].x.toFixed(1)} ${baseY} L ${teamPts[0].x.toFixed(1)} ${baseY} Z`;
@@ -2105,33 +2170,45 @@ function renderChart(f) {
     }
   }
 
-  if (selChar && chartVisible.heal && healPts.length >= 2) {
+  if (selChar && vis.heal && healPts.length >= 2) {
     const hLine = smoothCurvePath(healPts);
     const hArea = `${hLine} L ${healPts[healPts.length - 1].x.toFixed(1)} ${baseY} L ${healPts[0].x.toFixed(1)} ${baseY} Z`;
     bodyHtml += `<path d="${hArea}" fill="url(#healAreaGrad)" />`;
     bodyHtml += `<path d="${hLine}" fill="none" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" />`;
   }
 
-  if (selChar && chartVisible.armor && armorPts.length >= 2) {
+  if (selChar && vis.armor && armorPts.length >= 2) {
     const aLine = smoothCurvePath(armorPts);
     const aArea = `${aLine} L ${armorPts[armorPts.length - 1].x.toFixed(1)} ${baseY} L ${armorPts[0].x.toFixed(1)} ${baseY} Z`;
     bodyHtml += `<path d="${aArea}" fill="url(#armorAreaGrad)" />`;
     bodyHtml += `<path d="${aLine}" fill="none" stroke="#34D399" stroke-width="2" stroke-linecap="round" />`;
   }
 
-  if (selChar && chartVisible.char && charPts.length >= 2) {
+  if (selChar && vis.char && charPts.length >= 2) {
     const cLine = smoothCurvePath(charPts);
     const cArea = `${cLine} L ${charPts[charPts.length - 1].x.toFixed(1)} ${baseY} L ${charPts[0].x.toFixed(1)} ${baseY} Z`;
     bodyHtml += `<path d="${cArea}" fill="url(#goldAreaGrad)" />`;
     bodyHtml += `<path d="${cLine}" fill="none" stroke="#FFE066" stroke-width="2.5" stroke-linecap="round" filter="url(#goldGlow)" />`;
   }
 
-  const denseTurns = teamPts.length > 9;
+  const primaryColorMap = {
+    team: "#CBD5E1",
+    char: "#FFE066",
+    armor: "#34D399",
+    heal: "#38BDF8",
+  };
+  const primaryPtsMap = {
+    team: teamPts,
+    char: charPts,
+    armor: armorPts,
+    heal: healPts,
+  };
+
   teamPts.forEach((tp, i) => {
     const cp = charPts[i];
     const ap = armorPts[i];
     const hp = healPts[i];
-    const isPeak = isBurst && chartVisible.team && i === peakIdx && teamPts.length > 1;
+    const isPeak = isBurst && primaryKey && i === peakIdx && teamPts.length > 1;
     const tipParts = [`Turno ${tp.turn}: Equipe ${fmtInt(tp.val)}`];
     if (selChar) {
       tipParts.push(`${selChar.name}: ${fmtInt(cp.val)}`);
@@ -2139,53 +2216,87 @@ function renderChart(f) {
       tipParts.push(`Vida: ${fmtInt(hp.val)}`);
     }
     const tip = tipParts.join(" · ");
-    const showTeamText = !denseTurns || isPeak || i === 0 || i === teamPts.length - 1 || (i % 2 === 0);
 
     bodyHtml += `
-      <text x="${tp.x.toFixed(1)}" y="${H - 12}" text-anchor="middle"
-            fill="${isPeak ? '#FFE066' : '#94A3B8'}" font-size="${denseTurns ? '10' : '11.5'}" font-weight="${isPeak ? '700' : '600'}"
+      <text x="${tp.x.toFixed(1)}" y="${H - 7}" text-anchor="middle"
+            fill="${isPeak ? '#FFE066' : '#94A3B8'}" font-size="11" font-weight="${isPeak ? '700' : '600'}"
             font-family="Inter, Segoe UI">T${tp.turn}${isPeak ? ' ★' : ''}</text>
     `;
 
-    if (chartVisible.team) {
+    if (vis.team) {
+      const peakDot = isPeak && primaryKey === "team";
       bodyHtml += `
-        ${isPeak ? `<circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="8" fill="rgba(255,224,102,0.14)" />` : ''}
-        <circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="${isPeak ? 4.4 : 3.6}"
-                fill="#0D1420" stroke="${isPeak ? '#F8FAFC' : '#94A3B8'}" stroke-width="2">
+        ${peakDot ? `<circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="8" fill="rgba(255,224,102,0.14)" />` : ''}
+        <circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="${peakDot ? 4.4 : 3.6}"
+                fill="#0D1420" stroke="${peakDot ? '#F8FAFC' : '#94A3B8'}" stroke-width="2">
           <title>${escHtml(tip)}</title>
         </circle>
-        ${showTeamText ? `<text x="${tp.x.toFixed(1)}" y="${(tp.y - 10).toFixed(1)}" text-anchor="middle" fill="${isPeak ? '#F8FAFC' : '#CBD5E1'}" font-size="${denseTurns ? '10' : '11.5'}" font-weight="${isPeak ? '700' : '600'}" style="paint-order:stroke;stroke:#0D1420;stroke-width:3.5px;stroke-linejoin:round;" font-family="Inter, Segoe UI">${fmtCompact(tp.val)}</text>` : ''}
       `;
     }
 
-    if (selChar && chartVisible.heal) {
+    if (selChar && vis.heal) {
+      const peakDot = isPeak && primaryKey === "heal";
       bodyHtml += `
-        <circle cx="${hp.x.toFixed(1)}" cy="${hp.y.toFixed(1)}" r="3.4"
+        ${peakDot ? `<circle cx="${hp.x.toFixed(1)}" cy="${hp.y.toFixed(1)}" r="8" fill="rgba(56,189,248,0.18)" />` : ''}
+        <circle cx="${hp.x.toFixed(1)}" cy="${hp.y.toFixed(1)}" r="${peakDot ? 4.4 : 3.4}"
                 fill="#0D1420" stroke="#38BDF8" stroke-width="2">
           <title>${escHtml(tip)}</title>
         </circle>
       `;
     }
 
-    if (selChar && chartVisible.armor) {
+    if (selChar && vis.armor) {
+      const peakDot = isPeak && primaryKey === "armor";
       bodyHtml += `
-        <circle cx="${ap.x.toFixed(1)}" cy="${ap.y.toFixed(1)}" r="3.4"
+        ${peakDot ? `<circle cx="${ap.x.toFixed(1)}" cy="${ap.y.toFixed(1)}" r="8" fill="rgba(52,211,153,0.18)" />` : ''}
+        <circle cx="${ap.x.toFixed(1)}" cy="${ap.y.toFixed(1)}" r="${peakDot ? 4.4 : 3.4}"
                 fill="#0D1420" stroke="#34D399" stroke-width="2">
           <title>${escHtml(tip)}</title>
         </circle>
       `;
     }
 
-    if (selChar && chartVisible.char) {
-      const verticalGap = chartVisible.team ? (cp.y - tp.y) : 99;
-      const showCharLbl = !denseTurns && verticalGap >= 20;
-      const charLblY = Math.min(baseY - 4, cp.y + 17);
+    if (selChar && vis.char) {
+      const peakDot = isPeak && primaryKey === "char";
       bodyHtml += `
-        <circle cx="${cp.x.toFixed(1)}" cy="${cp.y.toFixed(1)}" r="4.2"
+        ${peakDot ? `<circle cx="${cp.x.toFixed(1)}" cy="${cp.y.toFixed(1)}" r="8" fill="rgba(255,224,102,0.18)" />` : ''}
+        <circle cx="${cp.x.toFixed(1)}" cy="${cp.y.toFixed(1)}" r="${peakDot ? 4.8 : 4.1}"
                 fill="#0D1420" stroke="#FFE066" stroke-width="2.2">
           <title>${escHtml(tip)}</title>
         </circle>
-        ${showCharLbl ? `<text x="${cp.x.toFixed(1)}" y="${charLblY.toFixed(1)}" text-anchor="middle" fill="#FFE066" font-size="10.8" font-weight="700" style="paint-order:stroke;stroke:#0D1420;stroke-width:4px;stroke-linejoin:round;" font-family="Inter, Segoe UI">${fmtCompact(cp.val)}</text>` : ''}
+      `;
+    }
+
+    // Rótulo principal POR TURNO: sempre exibe a métrica visível de maior valor naquele turno
+    const turnVisible = [];
+    if (vis.team) turnVisible.push({ key: "team", pt: tp });
+    if (selChar && vis.char) turnVisible.push({ key: "char", pt: cp });
+    if (selChar && vis.armor) turnVisible.push({ key: "armor", pt: ap });
+    if (selChar && vis.heal) turnVisible.push({ key: "heal", pt: hp });
+
+    let turnLeaderKey = null;
+    if (turnVisible.length > 0) {
+      const bestTurn = turnVisible.reduce((best, cur) => (cur.pt.val > best.pt.val ? cur : best), turnVisible[0]);
+      turnLeaderKey = bestTurn.key;
+      const pp = bestTurn.pt;
+      const lblY = Math.max(padT + 4, pp.y - 10);
+      const lblColor = (isPeak && turnLeaderKey === "team") ? "#F8FAFC" : primaryColorMap[turnLeaderKey];
+      bodyHtml += `
+        <text x="${pp.x.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle"
+              fill="${lblColor}" font-size="11" font-weight="700"
+              style="paint-order:stroke;stroke:#0D1420;stroke-width:3.8px;stroke-linejoin:round;"
+              font-family="Inter, Segoe UI">${fmtCompact(pp.val)}</text>
+      `;
+    }
+
+    // Quando Equipe é a maior do turno e Personagem também está visível com folga vertical, mostra ambos
+    if (turnLeaderKey === "team" && selChar && vis.char && (cp.y - tp.y) >= 20) {
+      const charLblY = Math.min(baseY - 4, cp.y + 16);
+      bodyHtml += `
+        <text x="${cp.x.toFixed(1)}" y="${charLblY.toFixed(1)}" text-anchor="middle"
+              fill="#FFE066" font-size="10.5" font-weight="700"
+              style="paint-order:stroke;stroke:#0D1420;stroke-width:3.8px;stroke-linejoin:round;"
+              font-family="Inter, Segoe UI">${fmtCompact(cp.val)}</text>
       `;
     }
   });
