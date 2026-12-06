@@ -2,13 +2,13 @@
 
 Substitui o antigo diálogo nativo, a janela simples de download e a janela
 de terminal (CMD) durante a atualização por uma interface unificada,
-minimalista e fiel à estética do Dashboard.
+100% arredondada com destaques brilhantes e fiel à estética do Dashboard.
 
 100% nativo em Tkinter + Pillow (zero novas dependências).
 """
 
 import tkinter as tk
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageDraw, ImageFilter, ImageTk
 
 
 # ==================== DESIGN TOKENS (OBSIDIANA & OURO) ====================
@@ -18,31 +18,35 @@ CHROMA_RGB = (1, 1, 1)
 BG_SHELL = "#0B1018"
 BG_SHELL_RGB = (11, 16, 24)
 BG_PANEL = "#0E1520"
+BG_PANEL_RGB = (14, 21, 32)
 BG_FOOTER = "#080C12"
 BG_FOOTER_RGB = (8, 12, 18)
 BG_TRACK = "#141D2C"
-BG_BTN_GHOST = "#141B27"
-BG_BTN_GHOST_HOVER = "#1C2536"
+BG_TRACK_RGB = (20, 29, 44)
 
 DIVIDER = "#1D2636"
 DIVIDER_RGB = (29, 38, 54)
-BORDER_OUTER_RGB = (46, 56, 74)
+BORDER_GOLD_RGB = (76, 66, 44)
 
-TXT_PRI = "#F1F5F9"
+TXT_PRI = "#F8FAFC"
 TXT_SEC = "#94A3B8"
 TXT_MUTED = "#64748B"
 
 GOLD = "#E4BA5E"
 GOLD_BRIGHT = "#F6D889"
+GOLD_GLOW = "#FFF0B8"
 GOLD_DARK = "#CFA03B"
 GOLD_TXT_DARK = "#090D14"
 
 GREEN = "#4ADE80"
+GREEN_BRIGHT = "#86EFAC"
+GREEN_DARK = "#22C55E"
+
 DANGER = "#F43F5E"
 DANGER_SOFT = "#FB7185"
 DANGER_TXT = "#FDA4AF"
-DANGER_BG = "#23121B"
-DANGER_BORDER = "#5A2130"
+DANGER_BG = "#1E0F17"
+DANGER_BG_RGB = (30, 15, 23)
 
 FONT_TITLE = ("Segoe UI", 10, "bold")
 FONT_H2 = ("Segoe UI", 12, "bold")
@@ -53,10 +57,10 @@ FONT_SM_SB = ("Segoe UI", 8, "bold")
 FONT_BADGE = ("Segoe UI", 8, "bold")
 
 WIN_W = 468
-WIN_H = 304
-HEADER_H = 52
+WIN_H = 312
+HEADER_H = 54
 FOOTER_H = 34
-CORNER_RADIUS = 14
+CORNER_RADIUS = 16
 
 
 def _rounded_mask_4x(w: int, h: int, r: int) -> Image.Image:
@@ -71,10 +75,17 @@ def _rounded_mask_4x(w: int, h: int, r: int) -> Image.Image:
 
 
 def _render_shell_image(w: int, h: int, header_h: int, footer_h: int, r: int) -> ImageTk.PhotoImage:
-    """Renderiza o fundo Obsidiana & Ouro com os 4 cantos arredondados via Pillow 4x."""
+    """Renderiza o fundo Obsidiana & Ouro com cantos arredondados e brilho sutil no topo."""
     body = Image.new("RGBA", (w, h), (*BG_SHELL_RGB, 255))
-    d = ImageDraw.Draw(body)
 
+    # Brilho ambiente dourado suave no topo direito
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((int(w * 0.45), -60, int(w * 1.15), 110), fill=(228, 186, 94, 26))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=38))
+    body.alpha_composite(glow)
+
+    d = ImageDraw.Draw(body)
     # Divisória do cabeçalho
     d.line((0, header_h, w, header_h), fill=(*DIVIDER_RGB, 255), width=1)
 
@@ -82,14 +93,14 @@ def _render_shell_image(w: int, h: int, header_h: int, footer_h: int, r: int) ->
     d.rectangle((0, h - footer_h, w, h), fill=(*BG_FOOTER_RGB, 255))
     d.line((0, h - footer_h, w, h - footer_h), fill=(*DIVIDER_RGB, 255), width=1)
 
-    # Borda externa suave + recorte arredondado 4x
+    # Borda externa suave com toque dourado + recorte arredondado 4x
     mask = _rounded_mask_4x(w, h, r)
     s = 4
     border_img = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
     ImageDraw.Draw(border_img).rounded_rectangle(
         (s // 2, s // 2, w * s - 1 - s // 2, h * s - 1 - s // 2),
         radius=r * s,
-        outline=(*BORDER_OUTER_RGB, 255),
+        outline=(*BORDER_GOLD_RGB, 255),
         width=s,
     )
     border_img = border_img.resize((w, h), Image.Resampling.LANCZOS)
@@ -100,18 +111,19 @@ def _render_shell_image(w: int, h: int, header_h: int, footer_h: int, r: int) ->
     return ImageTk.PhotoImage(out)
 
 
-def _render_wdm_badge(w: int = 44, h: int = 22, r: int = 6) -> ImageTk.PhotoImage:
-    """Placa dourada sólida WDM (mesmo estilo do Dashboard)."""
+def _render_wdm_badge(w: int = 46, h: int = 24, r: int = 8) -> ImageTk.PhotoImage:
+    """Placa dourada luminosa WDM (mesmo estilo do Dashboard)."""
     s = 4
     img = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    # Gradiente horizontal suave #F6D889 -> #CFA03B
     for x in range(w * s):
         t = x / max(1, w * s - 1)
-        cr = int(246 + (207 - 246) * t)
-        cg = int(216 + (160 - 216) * t)
-        cb = int(137 + (59 - 137) * t)
+        cr = int(248 + (201 - 248) * t)
+        cg = int(223 + (151 - 223) * t)
+        cb = int(149 + (50 - 149) * t)
         d.line((x, 0, x, h * s), fill=(cr, cg, cb, 255))
+    # Brilho sutil na borda superior
+    d.line((0, 0, w * s, 0), fill=(255, 245, 210, 140), width=s)
     mask = Image.new("L", (w * s, h * s), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, w * s - 1, h * s - 1), radius=r * s, fill=255)
     out = Image.new("RGBA", (w * s, h * s), (*BG_SHELL_RGB, 255))
@@ -119,16 +131,150 @@ def _render_wdm_badge(w: int = 44, h: int = 22, r: int = 6) -> ImageTk.PhotoImag
     return ImageTk.PhotoImage(out.resize((w, h), Image.Resampling.LANCZOS))
 
 
-def _render_close_icon(color_rgb: tuple, size: int = 12) -> ImageTk.PhotoImage:
-    """Ícone X vetorial 4x supersampled (sem glifo Unicode)."""
+def _render_rounded_card(
+    w: int,
+    h: int,
+    r: int,
+    fill_rgb: tuple,
+    border_rgba: tuple,
+    bg_rgb: tuple = BG_SHELL_RGB,
+    inner_glow_rgba: tuple | None = None,
+) -> ImageTk.PhotoImage:
+    """Renderiza um card/pílula 100% arredondado via Pillow 4x anti-serrilhado."""
     s = 4
-    img = Image.new("RGBA", (size * s, size * s), (*BG_SHELL_RGB, 255))
+    W, H = w * s, h * s
+    base = Image.new("RGBA", (W, H), (*bg_rgb, 255))
+    card = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(card)
+    cd.rounded_rectangle((s // 2, s // 2, W - 1 - s // 2, H - 1 - s // 2), radius=r * s, fill=(*fill_rgb, 255))
+
+    if inner_glow_rgba:
+        g = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(g).rounded_rectangle(
+            (s, s, W - 1 - s, H - 1 - s),
+            radius=r * s,
+            outline=inner_glow_rgba,
+            width=s * 3,
+        )
+        g = g.filter(ImageFilter.GaussianBlur(radius=s * 2))
+        mask_in = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(mask_in).rounded_rectangle((s, s, W - 1 - s, H - 1 - s), radius=r * s, fill=255)
+        card.paste(Image.alpha_composite(card, g), (0, 0), mask_in)
+
+    cd = ImageDraw.Draw(card)
+    cd.rounded_rectangle(
+        (s // 2, s // 2, W - 1 - s // 2, H - 1 - s // 2),
+        radius=r * s,
+        outline=border_rgba,
+        width=s,
+    )
+    base.alpha_composite(card)
+    return ImageTk.PhotoImage(base.resize((w, h), Image.Resampling.LANCZOS))
+
+
+def _render_button_image(
+    w: int,
+    h: int,
+    r: int = 10,
+    primary: bool = False,
+    hover: bool = False,
+    pad: int = 5,
+) -> ImageTk.PhotoImage:
+    """Renderiza botão arredondado com gradiente e brilho externo (glow) em Pillow 4x."""
+    tw, th = w + pad * 2, h + pad * 2
+    s = 4
+    TW, TH = tw * s, th * s
+    px, py = pad * s, pad * s
+    bw, bh = w * s, h * s
+
+    base = Image.new("RGBA", (TW, TH), (*BG_SHELL_RGB, 255))
+
+    # Brilho externo (glow)
+    if primary:
+        glow_alpha = 115 if hover else 72
+        glow = Image.new("RGBA", (TW, TH), (0, 0, 0, 0))
+        ImageDraw.Draw(glow).rounded_rectangle(
+            (px, py + s, px + bw - 1, py + bh - 1 + s),
+            radius=r * s,
+            fill=(246, 216, 137, glow_alpha),
+        )
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=(4.5 if hover else 3.2) * s))
+        base.alpha_composite(glow)
+    elif hover:
+        glow = Image.new("RGBA", (TW, TH), (0, 0, 0, 0))
+        ImageDraw.Draw(glow).rounded_rectangle(
+            (px, py, px + bw - 1, py + bh - 1),
+            radius=r * s,
+            fill=(228, 186, 94, 42),
+        )
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=3.0 * s))
+        base.alpha_composite(glow)
+
+    # Corpo do botão com gradiente
+    grad = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grad)
+    if primary:
+        top_c = (255, 240, 184) if hover else (248, 223, 149)
+        bot_c = (220, 173, 71) if hover else (207, 160, 59)
+        border_c = (255, 248, 215, 220) if hover else (255, 240, 185, 165)
+    else:
+        top_c = (31, 43, 64) if hover else (23, 32, 48)
+        bot_c = (23, 33, 50) if hover else (18, 25, 38)
+        border_c = (228, 186, 94, 145) if hover else (148, 163, 184, 64)
+
+    for y in range(bh):
+        t = y / max(1, bh - 1)
+        cr = int(top_c[0] + (bot_c[0] - top_c[0]) * t)
+        cg = int(top_c[1] + (bot_c[1] - top_c[1]) * t)
+        cb = int(top_c[2] + (bot_c[2] - top_c[2]) * t)
+        gd.line((0, y, bw, y), fill=(cr, cg, cb, 255))
+
+    mask = Image.new("L", (bw, bh), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, bw - 1, bh - 1), radius=r * s, fill=255)
+    btn_layer = Image.new("RGBA", (TW, TH), (0, 0, 0, 0))
+    btn_layer.paste(grad, (px, py), mask)
+
+    bd = ImageDraw.Draw(btn_layer)
+    bd.rounded_rectangle(
+        (px + s // 2, py + s // 2, px + bw - 1 - s // 2, py + bh - 1 - s // 2),
+        radius=r * s,
+        outline=border_c,
+        width=s,
+    )
+    base.alpha_composite(btn_layer)
+    return ImageTk.PhotoImage(base.resize((tw, th), Image.Resampling.LANCZOS))
+
+
+def _render_close_btn_img(hover: bool = False, size: int = 26) -> ImageTk.PhotoImage:
+    """Botão X arredondado vetorial 4x supersampled."""
+    s = 4
+    dim = size * s
+    img = Image.new("RGBA", (dim, dim), (*BG_SHELL_RGB, 255))
     d = ImageDraw.Draw(img)
-    pad = int(2.6 * s)
+    if hover:
+        d.rounded_rectangle((s, s, dim - s - 1, dim - s - 1), radius=8 * s, fill=(30, 41, 59, 255))
+    color_rgb = (248, 250, 252) if hover else (148, 163, 184)
+    pad = int(8.2 * s)
     w_line = max(2, int(1.6 * s))
-    d.line((pad, pad, size * s - pad, size * s - pad), fill=(*color_rgb, 255), width=w_line)
-    d.line((size * s - pad, pad, pad, size * s - pad), fill=(*color_rgb, 255), width=w_line)
+    d.line((pad, pad, dim - pad, dim - pad), fill=(*color_rgb, 255), width=w_line)
+    d.line((dim - pad, pad, pad, dim - pad), fill=(*color_rgb, 255), width=w_line)
     return ImageTk.PhotoImage(img.resize((size, size), Image.Resampling.LANCZOS))
+
+
+def _render_glowing_dot(color_rgb: tuple, bg_rgb: tuple = BG_PANEL_RGB, size: int = 16) -> ImageTk.PhotoImage:
+    """Ponto circular luminoso com halo suave (4x supersampled)."""
+    s = 4
+    dim = size * s
+    base = Image.new("RGBA", (dim, dim), (*bg_rgb, 255))
+    glow = Image.new("RGBA", (dim, dim), (0, 0, 0, 0))
+    cx = dim // 2
+    r_glow = int(3.8 * s)
+    ImageDraw.Draw(glow).ellipse((cx - r_glow, cx - r_glow, cx + r_glow, cx + r_glow), fill=(*color_rgb, 200))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=2.2 * s))
+    base.alpha_composite(glow)
+    r_dot = int(3.2 * s)
+    ImageDraw.Draw(base).ellipse((cx - r_dot, cx - r_dot, cx + r_dot, cx + r_dot), fill=(*color_rgb, 255))
+    return ImageTk.PhotoImage(base.resize((size, size), Image.Resampling.LANCZOS))
 
 
 def _render_error_emblem(size: int = 40) -> ImageTk.PhotoImage:
@@ -138,20 +284,68 @@ def _render_error_emblem(size: int = 40) -> ImageTk.PhotoImage:
     img = Image.new("RGBA", (dim, dim), (*BG_SHELL_RGB, 255))
     d = ImageDraw.Draw(img)
     pad = int(1.0 * s)
-    # Círculo sólido vermelho vivo (#EF4444)
     d.ellipse((pad, pad, dim - pad, dim - pad), fill=(239, 68, 68, 255))
-    # Haste branca do ponto de exclamação
     cx = dim // 2
     d.rounded_rectangle(
         (cx - int(1.6 * s), int(11.2 * s), cx + int(1.6 * s), int(22.2 * s)),
         radius=int(1.6 * s),
         fill=(255, 255, 255, 255),
     )
-    # Ponto branco inferior
     r_dot = int(1.9 * s)
     cy_dot = int(27.8 * s)
     d.ellipse((cx - r_dot, cy_dot - r_dot, cx + r_dot, cy_dot + r_dot), fill=(255, 255, 255, 255))
     return ImageTk.PhotoImage(img.resize((size, size), Image.Resampling.LANCZOS))
+
+
+def _render_progress_pill(
+    w: int,
+    h: int,
+    fraction: float,
+    green_mode: bool = False,
+    shimmer_pos: float | None = None,
+) -> ImageTk.PhotoImage:
+    """Renderiza barra de progresso 100% arredondada com gradiente brilhante."""
+    s = 4
+    W, H = w * s, h * s
+    r = H // 2
+    base = Image.new("RGBA", (W, H), (*BG_SHELL_RGB, 255))
+    d = ImageDraw.Draw(base)
+    d.rounded_rectangle((0, 0, W - 1, H - 1), radius=r, fill=(*BG_TRACK_RGB, 255), outline=(42, 54, 74, 255), width=s)
+
+    frac = max(0.0, min(1.0, float(fraction)))
+    fill_w = int(frac * (W - 2 * s))
+    if fill_w >= H:
+        grad = Image.new("RGBA", (fill_w, H - 2 * s), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(grad)
+        left_c = (34, 197, 94) if green_mode else (207, 160, 59)
+        right_c = (134, 239, 172) if green_mode else (255, 240, 184)
+        for x in range(fill_w):
+            t = x / max(1, fill_w - 1)
+            cr = int(left_c[0] + (right_c[0] - left_c[0]) * t)
+            cg = int(left_c[1] + (right_c[1] - left_c[1]) * t)
+            cb = int(left_c[2] + (right_c[2] - left_c[2]) * t)
+            gd.line((x, 0, x, H - 2 * s), fill=(cr, cg, cb, 255))
+
+        if shimmer_pos is not None:
+            band_w = int(95 * s)
+            sx0 = int(shimmer_pos * (fill_w + band_w)) - band_w
+            sh = Image.new("RGBA", (fill_w, H - 2 * s), (0, 0, 0, 0))
+            ImageDraw.Draw(sh).rectangle((sx0, 0, sx0 + band_w, H - 2 * s), fill=(255, 255, 255, 95))
+            sh = sh.filter(ImageFilter.GaussianBlur(radius=10 * s))
+            grad.alpha_composite(sh)
+
+        mask = Image.new("L", (fill_w, H - 2 * s), 0)
+        ImageDraw.Draw(mask).rounded_rectangle(
+            (0, 0, fill_w - 1, H - 2 * s - 1),
+            radius=(H - 2 * s) // 2,
+            fill=255,
+        )
+        base.paste(grad, (s, s), mask)
+    elif fill_w > 0:
+        c = (74, 222, 128, 255) if green_mode else (246, 216, 137, 255)
+        d.ellipse((s, s, s + max(fill_w, H - 2 * s), H - s - 1), fill=c)
+
+    return ImageTk.PhotoImage(base.resize((w, h), Image.Resampling.LANCZOS))
 
 
 def _format_mb(num_bytes: int) -> str:
@@ -166,7 +360,7 @@ def _format_version(v: str) -> str:
 
 
 class UpdateWindow(tk.Toplevel):
-    """Janela unificada de atualização no padrão Obsidiana & Ouro."""
+    """Janela unificada de atualização no padrão Obsidiana & Ouro 100% arredondado."""
 
     def __init__(
         self,
@@ -197,6 +391,9 @@ class UpdateWindow(tk.Toplevel):
         self._shimmer_pos = 0.0
         self._drag_x = 0
         self._drag_y = 0
+        self._img_refs = []
+        self._stepper_canvas = None
+        self._stepper_imgs = []
 
         # Centraliza na tela
         sw = self.winfo_screenwidth()
@@ -205,19 +402,21 @@ class UpdateWindow(tk.Toplevel):
         y = max(0, (sh - WIN_H) // 2)
         self.geometry(f"{WIN_W}x{WIN_H}+{x}+{y}")
 
-        # Canvas raiz com o shell arredondado
+        # Assets pré-renderizados em Pillow 4x
         self._shell_img = _render_shell_image(WIN_W, WIN_H, HEADER_H, FOOTER_H, CORNER_RADIUS)
-        self._wdm_img = _render_wdm_badge(44, 22, 6)
-        self._close_img_idle = _render_close_icon((100, 116, 139), 12)
-        self._close_img_hover = _render_close_icon((241, 245, 249), 12)
+        self._wdm_img = _render_wdm_badge(46, 24, 8)
+        self._close_img_idle = _render_close_btn_img(hover=False, size=26)
+        self._close_img_hover = _render_close_btn_img(hover=True, size=26)
         self._error_emblem_img = _render_error_emblem(40)
+        self._green_dot_img = _render_glowing_dot((74, 222, 128), BG_PANEL_RGB, size=16)
+        self._gold_dot_img = _render_glowing_dot((246, 216, 137), BG_SHELL_RGB, size=14)
 
         self._bg_label = tk.Label(self, image=self._shell_img, bg=CHROMA_KEY, bd=0, highlightthickness=0)
         self._bg_label.place(x=0, y=0, width=WIN_W, height=WIN_H)
 
         self._build_header()
         self._body = tk.Frame(self, bg=BG_SHELL, bd=0, highlightthickness=0)
-        self._body.place(x=20, y=HEADER_H + 14, width=WIN_W - 40, height=WIN_H - HEADER_H - FOOTER_H - 26)
+        self._body.place(x=20, y=HEADER_H + 14, width=WIN_W - 40, height=WIN_H - HEADER_H - FOOTER_H - 24)
         self._build_footer()
 
         self.protocol("WM_DELETE_WINDOW", self._handle_close)
@@ -239,10 +438,10 @@ class UpdateWindow(tk.Toplevel):
         hdr.bind("<ButtonPress-1>", self._start_drag)
         hdr.bind("<B1-Motion>", self._do_drag)
 
-        # Placa WDM dourada
-        badge_wrap = tk.Canvas(hdr, width=44, height=22, bg=BG_SHELL, bd=0, highlightthickness=0)
+        # Placa WDM dourada arredondada
+        badge_wrap = tk.Canvas(hdr, width=46, height=24, bg=BG_SHELL, bd=0, highlightthickness=0)
         badge_wrap.create_image(0, 0, anchor="nw", image=self._wdm_img)
-        badge_wrap.create_text(22, 11, text="WDM", fill=GOLD_TXT_DARK, font=FONT_BADGE)
+        badge_wrap.create_text(23, 12, text="WDM", fill=GOLD_TXT_DARK, font=FONT_BADGE)
         badge_wrap.pack(side="left", padx=(4, 9))
         badge_wrap.bind("<ButtonPress-1>", self._start_drag)
         badge_wrap.bind("<B1-Motion>", self._do_drag)
@@ -252,26 +451,42 @@ class UpdateWindow(tk.Toplevel):
         title.bind("<ButtonPress-1>", self._start_drag)
         title.bind("<B1-Motion>", self._do_drag)
 
-        # Botão X (visível apenas em available / error)
+        # Botão X arredondado (visível apenas em available / error)
         self._close_btn = tk.Label(
             hdr,
             image=self._close_img_idle,
             bg=BG_SHELL,
             cursor="hand2",
-            padx=6,
-            pady=6,
+            bd=0,
+            highlightthickness=0,
         )
         self._close_btn.pack(side="right", padx=(6, 2))
-        self._close_btn.bind("<Enter>", lambda _e: self._close_btn.configure(image=self._close_img_hover))
-        self._close_btn.bind("<Leave>", lambda _e: self._close_btn.configure(image=self._close_img_idle))
+        self._close_btn.bind("<Enter>", lambda _e: self._close_btn.configure(image=self._close_img_hover) if self._state in ("available", "error") else None)
+        self._close_btn.bind("<Leave>", lambda _e: self._close_btn.configure(image=self._close_img_idle) if self._state in ("available", "error") else None)
         self._close_btn.bind("<Button-1>", lambda _e: self._handle_close())
 
-        # Pílula de versão (vAtual -> vNova)
-        ver_pill = tk.Frame(hdr, bg=BG_PANEL, highlightbackground=DIVIDER, highlightthickness=1)
-        ver_pill.pack(side="right", padx=(0, 4))
-        tk.Label(ver_pill, text=self._current_version, bg=BG_PANEL, fg=TXT_SEC, font=FONT_SM_SB).pack(side="left", padx=(8, 3), pady=2)
-        tk.Label(ver_pill, text="→", bg=BG_PANEL, fg=GOLD, font=FONT_SM_SB).pack(side="left", pady=2)
-        tk.Label(ver_pill, text=self._latest_version, bg=BG_PANEL, fg=GOLD_BRIGHT, font=FONT_SM_SB).pack(side="left", padx=(3, 8), pady=2)
+        # Pílula de versão 100% arredondada (vAtual → vNova)
+        ver_text_len = len(self._current_version) + len(self._latest_version) + 3
+        pill_w = max(124, ver_text_len * 7 + 22)
+        pill_h = 24
+        self._ver_pill_img = _render_rounded_card(
+            pill_w,
+            pill_h,
+            r=pill_h // 2,
+            fill_rgb=(18, 26, 39),
+            border_rgba=(228, 186, 94, 78),
+            bg_rgb=BG_SHELL_RGB,
+        )
+        ver_canvas = tk.Canvas(hdr, width=pill_w, height=pill_h, bg=BG_SHELL, bd=0, highlightthickness=0)
+        ver_canvas.create_image(0, 0, anchor="nw", image=self._ver_pill_img)
+        cx = pill_w // 2
+        cy = pill_h // 2
+        ver_canvas.create_text(cx - 8, cy, text=self._current_version, fill=TXT_SEC, font=FONT_SM_SB, anchor="e")
+        ver_canvas.create_text(cx, cy, text="→", fill=GOLD, font=FONT_SM_SB, anchor="center")
+        ver_canvas.create_text(cx + 8, cy, text=self._latest_version, fill=GOLD_BRIGHT, font=FONT_SM_SB, anchor="w")
+        ver_canvas.pack(side="right", padx=(0, 4))
+        ver_canvas.bind("<ButtonPress-1>", self._start_drag)
+        ver_canvas.bind("<B1-Motion>", self._do_drag)
 
     def _build_footer(self):
         ftr = tk.Frame(self, bg=BG_FOOTER, bd=0, highlightthickness=0)
@@ -317,6 +532,9 @@ class UpdateWindow(tk.Toplevel):
 
     def _clear_body(self):
         self._stop_shimmer()
+        self._img_refs.clear()
+        self._stepper_canvas = None
+        self._stepper_imgs.clear()
         for child in self._body.winfo_children():
             child.destroy()
 
@@ -334,79 +552,127 @@ class UpdateWindow(tk.Toplevel):
         else:
             self._close_btn.configure(image="", cursor="arrow")
 
-    # ==================== COMPONENTES AUXILIARES ====================
-    def _render_stepper(self, parent, active_idx: int, is_error: bool = False):
-        row = tk.Frame(parent, bg=BG_SHELL)
-        row.pack(fill="x", pady=(0, 14))
+    # ==================== COMPONENTES ARREDONDADOS ====================
+    def _build_stepper(self, parent, active_idx: int, step_progress: float = 0.0):
+        """Stepper com pílulas arredondadas e barras conectoras (amarelo → verde ao conectar)."""
+        w = WIN_W - 40
+        h = 30
+        c = tk.Canvas(parent, width=w, height=h, bg=BG_SHELL, bd=0, highlightthickness=0)
+        c.pack(fill="x", pady=(0, 14))
+        self._stepper_canvas = c
+        self._draw_stepper(active_idx, step_progress)
+
+    def _draw_stepper(self, active_idx: int, step_progress: float = 0.0):
+        c = self._stepper_canvas
+        if c is None:
+            return
+        w = WIN_W - 40
+        h = 30
+        c.delete("all")
+        self._stepper_imgs.clear()
+
         steps = ("Baixar", "Extrair", "Aplicar")
+        pill_w = 80
+        pill_h = 24
+        y_top = (h - pill_h) // 2
+        cy = h // 2
+
+        # Posições X das 3 pílulas distribuídas de ponta a ponta
+        xs = [0, (w - pill_w) // 2, w - pill_w]
+        gap = 8
+        conn_h = 5
+
+        # 1) Barras conectoras entre Baixar ━━━ Extrair ━━━ Aplicar
+        for idx in range(2):
+            cx0 = xs[idx] + pill_w + gap
+            cx1 = xs[idx + 1] - gap
+            cw = max(12, cx1 - cx0)
+            if idx < active_idx:
+                # Etapa concluída conectada à próxima -> verde esmeralda brilhante
+                conn_img = _render_progress_pill(cw, conn_h, 1.0, green_mode=True)
+            elif idx == active_idx:
+                # Etapa atual em andamento -> amarelo/dourado preenchendo progressivamente
+                conn_img = _render_progress_pill(cw, conn_h, max(0.0, min(1.0, step_progress)), green_mode=False)
+            else:
+                conn_img = _render_progress_pill(cw, conn_h, 0.0, green_mode=False)
+            self._stepper_imgs.append(conn_img)
+            c.create_image(cx0, cy - conn_h // 2, anchor="nw", image=conn_img)
+
+        # 2) Pílulas arredondadas das etapas
         for idx, label in enumerate(steps):
             done = idx < active_idx
             active = idx == active_idx
-            err = is_error and active
-
-            if err:
-                dot_bg, dot_fg, txt_fg = DANGER, "#FFFFFF", DANGER_SOFT
-            elif done:
-                dot_bg, dot_fg, txt_fg = "#2A2416", GOLD_BRIGHT, GOLD
-            elif active:
-                dot_bg, dot_fg, txt_fg = GOLD, GOLD_TXT_DARK, TXT_PRI
-            else:
-                dot_bg, dot_fg, txt_fg = BG_TRACK, TXT_MUTED, TXT_MUTED
-
-            c = tk.Canvas(row, width=20, height=20, bg=BG_SHELL, bd=0, highlightthickness=0)
-            c.create_oval(1, 1, 19, 19, fill=dot_bg, outline=GOLD if (done or active) and not err else (DANGER if err else DIVIDER))
             if done:
-                c.create_line(6, 10, 9, 13, fill=dot_fg, width=2)
-                c.create_line(9, 13, 14, 7, fill=dot_fg, width=2)
+                fill_rgb = (16, 42, 31)
+                border_rgba = (74, 222, 128, 120)
+                txt_col = GREEN
+                prefix = "✓ "
+                font = FONT_SM_SB
+            elif active:
+                fill_rgb = (40, 34, 19)
+                border_rgba = (228, 186, 94, 155)
+                txt_col = GOLD_BRIGHT
+                prefix = "● "
+                font = FONT_SM_SB
             else:
-                c.create_text(10, 10, text=str(idx + 1), fill=dot_fg, font=("Segoe UI", 8, "bold"))
-            c.pack(side="left")
+                fill_rgb = (18, 25, 38)
+                border_rgba = (148, 163, 184, 52)
+                txt_col = TXT_MUTED
+                prefix = ""
+                font = FONT_SM
 
-            tk.Label(
-                row,
-                text=label,
-                bg=BG_SHELL,
-                fg=txt_fg,
-                font=FONT_SM_SB if (active or err) else FONT_SM,
-            ).pack(side="left", padx=(5, 8))
+            pill_img = _render_rounded_card(
+                pill_w,
+                pill_h,
+                r=pill_h // 2,
+                fill_rgb=fill_rgb,
+                border_rgba=border_rgba,
+                bg_rgb=BG_SHELL_RGB,
+            )
+            self._stepper_imgs.append(pill_img)
+            x0 = xs[idx]
+            c.create_image(x0, y_top, anchor="nw", image=pill_img)
+            c.create_text(x0 + pill_w // 2, cy, text=f"{prefix}{label}", fill=txt_col, font=font)
 
-            if idx < len(steps) - 1:
-                line_col = GOLD if done else DIVIDER
-                tk.Frame(row, bg=line_col, height=2).pack(side="left", fill="x", expand=True, padx=(0, 8))
+    def _make_button(self, parent, text: str, command, primary: bool = False, width: int | None = None):
+        """Botão 100% arredondado com gradiente e destaque brilhante no hover."""
+        btn_w = width or max(116, len(text) * 8 + 34)
+        btn_h = 34
+        pad = 5
+        tw, th = btn_w + pad * 2, btn_h + pad * 2
 
-    def _make_button(self, parent, text: str, command, primary: bool = False):
-        bg = GOLD if primary else BG_BTN_GHOST
-        bg_hover = GOLD_BRIGHT if primary else BG_BTN_GHOST_HOVER
-        fg = GOLD_TXT_DARK if primary else TXT_SEC
+        img_idle = _render_button_image(btn_w, btn_h, r=10, primary=primary, hover=False, pad=pad)
+        img_hover = _render_button_image(btn_w, btn_h, r=10, primary=primary, hover=True, pad=pad)
+        self._img_refs.extend([img_idle, img_hover])
+
+        fg_idle = GOLD_TXT_DARK if primary else "#CBD5E1"
         fg_hover = GOLD_TXT_DARK if primary else TXT_PRI
+        font = FONT_BODY_SB if primary else ("Segoe UI", 9, "bold")
 
-        btn = tk.Label(
-            parent,
-            text=text,
-            bg=bg,
-            fg=fg,
-            font=FONT_BODY_SB if primary else FONT_BODY,
-            padx=16,
-            pady=7,
-            cursor="hand2",
-            highlightbackground=GOLD_BRIGHT if primary else DIVIDER,
-            highlightthickness=1,
-        )
-        btn.bind("<Enter>", lambda _e: btn.configure(bg=bg_hover, fg=fg_hover))
-        btn.bind("<Leave>", lambda _e: btn.configure(bg=bg, fg=fg))
-        btn.bind("<Button-1>", lambda _e: command())
-        return btn
+        c = tk.Canvas(parent, width=tw, height=th, bg=BG_SHELL, bd=0, highlightthickness=0, cursor="hand2")
+        bg_id = c.create_image(0, 0, anchor="nw", image=img_idle)
+        txt_id = c.create_text(tw // 2, th // 2, text=text, fill=fg_idle, font=font)
 
-    def _draw_progress_bar(self, canvas: tk.Canvas, fraction: float):
+        def _on_enter(_e):
+            c.itemconfigure(bg_id, image=img_hover)
+            c.itemconfigure(txt_id, fill=fg_hover)
+
+        def _on_leave(_e):
+            c.itemconfigure(bg_id, image=img_idle)
+            c.itemconfigure(txt_id, fill=fg_idle)
+
+        c.bind("<Enter>", _on_enter)
+        c.bind("<Leave>", _on_leave)
+        c.bind("<Button-1>", lambda _e: command())
+        return c
+
+    def _draw_progress_bar(self, canvas: tk.Canvas, fraction: float, green_mode: bool = False, shimmer_pos: float | None = None):
         w = max(1, int(canvas.cget("width")))
         h = max(1, int(canvas.cget("height")))
+        img = _render_progress_pill(w, h, fraction, green_mode=green_mode, shimmer_pos=shimmer_pos)
+        canvas._bar_img = img
         canvas.delete("all")
-        canvas.create_rectangle(0, 0, w, h, fill=BG_TRACK, outline=DIVIDER)
-        fill_w = int(max(0.0, min(1.0, fraction)) * (w - 2))
-        if fill_w > 0:
-            canvas.create_rectangle(1, 1, 1 + fill_w, h - 1, fill=GOLD, outline="")
-            if fill_w > 6:
-                canvas.create_rectangle(max(1, fill_w - 18), 1, 1 + fill_w, h - 1, fill=GOLD_BRIGHT, outline="")
+        canvas.create_image(0, 0, anchor="nw", image=img)
 
     # ==================== ESTADOS ====================
     def show_available(self):
@@ -425,7 +691,7 @@ class UpdateWindow(tk.Toplevel):
             fg=TXT_PRI,
             font=FONT_H2,
             anchor="w",
-        ).pack(fill="x", pady=(2, 6))
+        ).pack(fill="x", pady=(2, 5))
 
         tk.Label(
             top,
@@ -438,24 +704,36 @@ class UpdateWindow(tk.Toplevel):
             wraplength=WIN_W - 44,
         ).pack(fill="x", pady=(0, 14))
 
-        info = tk.Frame(top, bg=BG_PANEL, highlightbackground=DIVIDER, highlightthickness=1)
-        info.pack(fill="x", pady=(0, 12))
-        dot = tk.Canvas(info, width=10, height=10, bg=BG_PANEL, bd=0, highlightthickness=0)
-        dot.create_oval(1, 1, 9, 9, fill=GREEN, outline="")
-        dot.pack(side="left", padx=(12, 8), pady=9)
-        tk.Label(
-            info,
+        # Card arredondado de instalação automática com halo verde
+        card_w = WIN_W - 40
+        card_h = 38
+        info_img = _render_rounded_card(
+            card_w,
+            card_h,
+            r=12,
+            fill_rgb=BG_PANEL_RGB,
+            border_rgba=(74, 222, 128, 68),
+            bg_rgb=BG_SHELL_RGB,
+            inner_glow_rgba=(74, 222, 128, 32),
+        )
+        self._img_refs.append(info_img)
+        info_c = tk.Canvas(top, width=card_w, height=card_h, bg=BG_SHELL, bd=0, highlightthickness=0)
+        info_c.create_image(0, 0, anchor="nw", image=info_img)
+        info_c.create_image(12, (card_h - 16) // 2, anchor="nw", image=self._green_dot_img)
+        info_c.create_text(
+            34,
+            card_h // 2,
             text="Instalação automática · O aplicativo reabre sozinho ao concluir",
-            bg=BG_PANEL,
-            fg=TXT_SEC,
+            fill="#CBD5E1",
             font=FONT_SM,
             anchor="w",
-        ).pack(side="left", pady=8)
+        )
+        info_c.pack(fill="x", pady=(0, 10))
 
         actions = tk.Frame(self._body, bg=BG_SHELL)
         actions.pack(fill="x", side="bottom")
-        self._make_button(actions, "Atualizar agora", self._trigger_update, primary=True).pack(side="right", padx=(8, 0))
-        self._make_button(actions, "Agora não", self._handle_close, primary=False).pack(side="right")
+        self._make_button(actions, "Atualizar agora", self._trigger_update, primary=True, width=136).pack(side="right", padx=(4, 0))
+        self._make_button(actions, "Agora não", self._handle_close, primary=False, width=106).pack(side="right")
 
     def _trigger_update(self):
         self.show_downloading(0.0, 0, 0, 0.0)
@@ -463,13 +741,16 @@ class UpdateWindow(tk.Toplevel):
             self._on_start_update(self)
 
     def show_downloading(self, pct: float = 0.0, downloaded: int = 0, total: int = 0, speed_bps: float = 0.0):
+        clamped = max(0.0, min(100.0, float(pct)))
+        frac = clamped / 100.0
+
         if self._state != "downloading":
             self._state = "downloading"
             self._set_close_visible(False)
             self._footer_tag.configure(text="Etapa 1 de 3")
             self._clear_body()
 
-            self._render_stepper(self._body, 0)
+            self._build_stepper(self._body, 0, frac)
 
             row = tk.Frame(self._body, bg=BG_SHELL)
             row.pack(fill="x", pady=(0, 6))
@@ -495,10 +776,11 @@ class UpdateWindow(tk.Toplevel):
                 font=FONT_SM,
                 anchor="w",
             ).pack(side="bottom", fill="x")
+        else:
+            self._draw_stepper(0, frac)
 
-        clamped = max(0.0, min(100.0, float(pct)))
         self._dl_pct_lbl.configure(text=f"{int(round(clamped))}%")
-        self._draw_progress_bar(self._dl_bar, clamped / 100.0)
+        self._draw_progress_bar(self._dl_bar, frac, green_mode=False)
         if total > 0:
             self._dl_size_lbl.configure(text=f"{_format_mb(downloaded)} / {_format_mb(total)}")
         elif downloaded > 0:
@@ -508,13 +790,15 @@ class UpdateWindow(tk.Toplevel):
             self._dl_speed_lbl.configure(text=f"{mb_s:.1f} MB/s".replace(".", ","))
 
     def show_extracting(self, current: int = 0, total: int = 0):
+        frac = (current / float(total)) if total > 0 else 0.35
+
         if self._state != "extracting":
             self._state = "extracting"
             self._set_close_visible(False)
             self._footer_tag.configure(text="Etapa 2 de 3")
             self._clear_body()
 
-            self._render_stepper(self._body, 1)
+            self._build_stepper(self._body, 1, frac)
 
             row = tk.Frame(self._body, bg=BG_SHELL)
             row.pack(fill="x", pady=(0, 6))
@@ -542,13 +826,15 @@ class UpdateWindow(tk.Toplevel):
                 font=FONT_SM,
                 anchor="w",
             ).pack(side="bottom", fill="x")
+        else:
+            self._draw_stepper(1, frac)
 
         if total > 0:
             self._ext_cnt_lbl.configure(text=f"{current} / {total}")
-            self._draw_progress_bar(self._ext_bar, current / float(total))
+            self._draw_progress_bar(self._ext_bar, frac, green_mode=False)
         else:
             self._ext_cnt_lbl.configure(text="")
-            self._draw_progress_bar(self._ext_bar, 0.35)
+            self._draw_progress_bar(self._ext_bar, 0.35, green_mode=False)
 
     def show_applying(self):
         if self._state == "applying":
@@ -558,14 +844,12 @@ class UpdateWindow(tk.Toplevel):
         self._footer_tag.configure(text="Etapa 3 de 3")
         self._clear_body()
 
-        self._render_stepper(self._body, 2)
+        self._build_stepper(self._body, 2, 1.0)
 
         row = tk.Frame(self._body, bg=BG_SHELL)
         row.pack(fill="x", pady=(0, 8))
-        dot = tk.Canvas(row, width=10, height=10, bg=BG_SHELL, bd=0, highlightthickness=0)
-        dot.create_oval(1, 1, 9, 9, fill=GOLD, outline="")
-        dot.pack(side="left", padx=(0, 7))
-        tk.Label(row, text="Finalizando atualização…", bg=BG_SHELL, fg=TXT_PRI, font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(row, image=self._gold_dot_img, bg=BG_SHELL, bd=0, highlightthickness=0).pack(side="left", padx=(0, 5))
+        tk.Label(row, text="Aplicando atualização e reiniciando…", bg=BG_SHELL, fg=TXT_PRI, font=("Segoe UI", 10, "bold")).pack(side="left")
 
         self._apply_bar = tk.Canvas(self._body, width=WIN_W - 40, height=10, bg=BG_SHELL, bd=0, highlightthickness=0)
         self._apply_bar.pack(fill="x", pady=(0, 10))
@@ -599,15 +883,9 @@ class UpdateWindow(tk.Toplevel):
         try:
             if not self.winfo_exists():
                 return
-            w = WIN_W - 40
-            h = 10
-            self._apply_bar.delete("all")
-            self._apply_bar.create_rectangle(0, 0, w, h, fill=GOLD_DARK, outline=DIVIDER)
-            band_w = 110
-            x0 = int((self._shimmer_pos * (w + band_w)) - band_w)
-            self._apply_bar.create_rectangle(max(1, x0), 1, min(w - 1, x0 + band_w), h - 1, fill=GOLD_BRIGHT, outline="")
+            self._draw_progress_bar(self._apply_bar, 1.0, green_mode=True, shimmer_pos=self._shimmer_pos)
             self._shimmer_pos = (self._shimmer_pos + 0.045) % 1.0
-            self._shimmer_job = self.after(35, self._animate_shimmer)
+            self._shimmer_job = self.after(45, self._animate_shimmer)
         except Exception:
             pass
 
@@ -618,10 +896,10 @@ class UpdateWindow(tk.Toplevel):
         self._clear_body()
 
         content = tk.Frame(self._body, bg=BG_SHELL)
-        content.pack(fill="both", expand=True, pady=(4, 0))
+        content.pack(fill="both", expand=True, pady=(2, 0))
 
         icon_lbl = tk.Label(content, image=self._error_emblem_img, bg=BG_SHELL, bd=0, highlightthickness=0)
-        icon_lbl.pack(side="left", anchor="n", padx=(0, 14), pady=(2, 0))
+        icon_lbl.pack(side="left", anchor="n", padx=(0, 12), pady=(2, 0))
 
         txt_col = tk.Frame(content, bg=BG_SHELL)
         txt_col.pack(side="left", fill="both", expand=True)
@@ -636,16 +914,22 @@ class UpdateWindow(tk.Toplevel):
         ).pack(fill="x", pady=(0, 6))
 
         msg = friendly_message or "Não foi possível concluir o download agora. Verifique sua conexão e tente novamente."
-        tk.Label(
-            txt_col,
-            text=msg,
-            bg=BG_SHELL,
-            fg=TXT_SEC,
-            font=FONT_BODY,
-            anchor="w",
-            justify="left",
-            wraplength=WIN_W - 102,
-        ).pack(fill="x", pady=(0, 8))
+        err_w = WIN_W - 96
+        err_h = 56
+        err_img = _render_rounded_card(
+            err_w,
+            err_h,
+            r=12,
+            fill_rgb=DANGER_BG_RGB,
+            border_rgba=(244, 63, 94, 95),
+            bg_rgb=BG_SHELL_RGB,
+            inner_glow_rgba=(244, 63, 94, 38),
+        )
+        self._img_refs.append(err_img)
+        err_c = tk.Canvas(txt_col, width=err_w, height=err_h, bg=BG_SHELL, bd=0, highlightthickness=0)
+        err_c.create_image(0, 0, anchor="nw", image=err_img)
+        err_c.create_text(12, err_h // 2, text=msg, fill=DANGER_TXT, font=FONT_SM, anchor="w", width=err_w - 24)
+        err_c.pack(fill="x", pady=(0, 6))
 
         tk.Label(
             txt_col,
@@ -658,8 +942,8 @@ class UpdateWindow(tk.Toplevel):
 
         actions = tk.Frame(self._body, bg=BG_SHELL)
         actions.pack(fill="x", side="bottom")
-        self._make_button(actions, "Tentar novamente", self._trigger_update, primary=True).pack(side="right", padx=(8, 0))
-        self._make_button(actions, "Fechar", self._handle_close, primary=False).pack(side="right")
+        self._make_button(actions, "Tentar novamente", self._trigger_update, primary=True, width=148).pack(side="right", padx=(4, 0))
+        self._make_button(actions, "Fechar", self._handle_close, primary=False, width=96).pack(side="right")
 
     # ==================== WRAPPERS THREAD-SAFE ====================
     def set_downloading(self, pct: float, downloaded: int, total: int, speed_bps: float):
