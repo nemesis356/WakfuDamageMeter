@@ -10,7 +10,8 @@ captura interativa de atalho e os 4 cantos perfeitamente arredondados).
 import math
 import os
 import tkinter as tk
-from PIL import Image, ImageDraw, ImageTk
+import webbrowser
+from PIL import Image, ImageDraw, ImageFilter, ImageTk
 
 
 # ==================== DESIGN TOKENS (MINIMALISTA CLEAN) ====================
@@ -19,6 +20,8 @@ CHROMA_RGB = (1, 1, 1)
 
 BG_SHELL = "#11141c"
 BG_SHELL_RGB = (17, 20, 28)
+BG_SIDEBAR = "#0e1119"
+BG_SIDEBAR_RGB = (14, 17, 25)
 BG_HEADER = "#141822"
 BG_HEADER_RGB = (20, 24, 34)
 BG_WELL = "#0d1017"
@@ -53,22 +56,133 @@ CORAL = "#da6c70"
 CORAL_MUTED = "#707a8c"
 AMBER = "#e0a13d"
 
-# Tipografia — 1 família (Segoe UI), 3 tamanhos no corpo + título da janela
-FONT_TITLE = ("Segoe UI", 12, "bold")
+# Tipografia calibrada para 96 DPI (fiel à prévia: títulos 15px, nav/labels 13px, corpo 12px)
+FONT_TITLE = ("Segoe UI", 11, "bold")
 FONT_H2 = ("Segoe UI", 11, "bold")
+FONT_NAV = ("Segoe UI", 10)
+FONT_NAV_SB = ("Segoe UI", 10, "bold")
 FONT_BODY = ("Segoe UI", 9)
 FONT_BODY_SB = ("Segoe UI", 9, "bold")
-FONT_SM = ("Segoe UI", 8)
+FONT_SM = ("Segoe UI", 9)
 FONT_SM_SB = ("Segoe UI", 8, "bold")
+FONT_XS = ("Segoe UI", 8)
 
-WIN_W = 884
-WIN_H = 848
+WIN_W = 780
+WIN_H = 560
+SIDEBAR_W = 204
 HEADER_H = 54
 FOOTER_H = 34
 CORNER_RADIUS = 20
 
+COLLABORATORS = (
+    {
+        "name": "DasNevesPT",
+        "subtitle": "twitch.tv/dasnevespt",
+        "platform": "Twitch",
+        "url": "https://www.twitch.tv/dasnevespt",
+        "kind": "twitch",
+        "accent": "#9146ff",
+        "pill_bg": "#221736",
+        "pill_fg": "#c3a6ff",
+        "pill_border": "#6b38bd",
+    },
+    {
+        "name": "Raikyu",
+        "subtitle": "youtube.com/@Raikyuwakfu",
+        "platform": "YouTube",
+        "url": "https://www.youtube.com/@Raikyuwakfu",
+        "kind": "youtube",
+        "accent": "#ff0033",
+        "pill_bg": "#33161b",
+        "pill_fg": "#ff8a96",
+        "pill_border": "#b5263d",
+    },
+)
+
 
 # ==================== HELPERS DE DESENHO VETORIAL (PIL) ====================
+def _hex_to_rgb(hex_color: str, fallback=(17, 20, 28)):
+    if not hex_color or not isinstance(hex_color, str):
+        return fallback
+    h = hex_color.strip().lstrip("#")
+    if len(h) == 6:
+        try:
+            return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+        except ValueError:
+            return fallback
+    return fallback
+
+
+_PILLOW_UI_CACHE = {}
+
+
+def _render_rounded_rect_tk(
+    w: int,
+    h: int,
+    r: int,
+    fill_hex: str,
+    bg_hex: str,
+    outline_hex: str = "",
+    grad_bottom_hex: str = "",
+    left_bar_hex: str = "",
+    left_bar_pad: int = 8,
+) -> ImageTk.PhotoImage:
+    """Renderiza retângulo arredondado 4x anti-aliased em Pillow (com gradiente e barrinha opcional)."""
+    w = max(4, int(w))
+    h = max(4, int(h))
+    r = max(1, min(int(r), w // 2, h // 2))
+    s = 4
+    sw, sh = w * s, h * s
+    bg_rgb = _hex_to_rgb(bg_hex, BG_SHELL_RGB)
+    fill_rgb = _hex_to_rgb(fill_hex, BG_WELL_RGB)
+
+    base = Image.new("RGBA", (sw, sh), (*bg_rgb, 255))
+    shape_mask = Image.new("L", (sw, sh), 0)
+    ImageDraw.Draw(shape_mask).rounded_rectangle((0, 0, sw - 1, sh - 1), radius=r * s, fill=255)
+
+    if grad_bottom_hex:
+        bot_rgb = _hex_to_rgb(grad_bottom_hex, fill_rgb)
+        strip = Image.new("RGBA", (1, sh))
+        px = []
+        denom = max(1, sh - 1)
+        for yy in range(sh):
+            t = yy / denom
+            px.append((
+                int(round(fill_rgb[0] + (bot_rgb[0] - fill_rgb[0]) * t)),
+                int(round(fill_rgb[1] + (bot_rgb[1] - fill_rgb[1]) * t)),
+                int(round(fill_rgb[2] + (bot_rgb[2] - fill_rgb[2]) * t)),
+                255,
+            ))
+        strip.putdata(px)
+        fill_img = strip.resize((sw, sh), Image.Resampling.NEAREST)
+    else:
+        fill_img = Image.new("RGBA", (sw, sh), (*fill_rgb, 255))
+
+    base.paste(fill_img, (0, 0), mask=shape_mask)
+
+    if left_bar_hex:
+        bar_rgb = _hex_to_rgb(left_bar_hex, GOLD_RGB)
+        bar_layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        bp = max(2, int(left_bar_pad)) * s
+        ImageDraw.Draw(bar_layer).rounded_rectangle(
+            (0, bp, 3 * s, sh - bp), radius=2 * s, fill=(*bar_rgb, 255)
+        )
+        bar_clipped = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        bar_clipped.paste(bar_layer, (0, 0), mask=shape_mask)
+        base = Image.alpha_composite(base, bar_clipped)
+
+    if outline_hex:
+        out_rgb = _hex_to_rgb(outline_hex, DIVIDER_RGB)
+        border_layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        ImageDraw.Draw(border_layer).rounded_rectangle(
+            (2, 2, sw - 3, sh - 3), radius=r * s, outline=(*out_rgb, 255), width=s
+        )
+        base = Image.alpha_composite(base, border_layer)
+
+    out = base.resize((w, h), Image.Resampling.LANCZOS).convert("RGB")
+    return ImageTk.PhotoImage(out)
+
+
 def _rounded_mask_4x(w: int, h: int, r: int) -> Image.Image:
     s = 4
     m = Image.new("L", (w * s, h * s), 0)
@@ -80,10 +194,15 @@ def _rounded_mask_4x(w: int, h: int, r: int) -> Image.Image:
     return m.resize((w, h), Image.Resampling.LANCZOS)
 
 
-def _render_window_shell_image(w: int, h: int, header_h: int, r: int, footer_h: int = FOOTER_H) -> ImageTk.PhotoImage:
-    """Renderiza o shell da janela com os 4 cantos perfeitamente arredondados."""
+def _render_window_shell_image(w: int, h: int, header_h: int, r: int, footer_h: int = FOOTER_H, sidebar_w: int = SIDEBAR_W) -> ImageTk.PhotoImage:
+    """Renderiza o shell da janela com os 4 cantos arredondados, cabeçalho, barra lateral e rodapé."""
     body = Image.new("RGBA", (w, h), (*BG_SHELL_RGB, 255))
     d = ImageDraw.Draw(body)
+
+    # Fundo da barra lateral esquerda
+    if sidebar_w > 0:
+        d.rectangle((0, header_h, sidebar_w, h - footer_h), fill=(*BG_SIDEBAR_RGB, 255))
+        d.line((sidebar_w, header_h, sidebar_w, h - footer_h), fill=(*DIVIDER_RGB, 255), width=1)
 
     # Cabeçalho superior
     d.rectangle((0, 0, w, header_h), fill=(*BG_HEADER_RGB, 255))
@@ -94,29 +213,30 @@ def _render_window_shell_image(w: int, h: int, header_h: int, r: int, footer_h: 
         d.rectangle((0, h - footer_h, w, h), fill=(*BG_HEADER_RGB, 255))
         d.line((0, h - footer_h, w, h - footer_h), fill=(*DIVIDER_RGB, 255), width=1)
 
-    # Divisória vertical central entre as 2 colunas
-    mid_x = w // 2
-    d.line((mid_x, header_h + 20, mid_x, h - footer_h - 18), fill=(*DIVIDER_RGB, 255), width=1)
-
-    # Ícone vetorial da engrenagem dourada no cabeçalho (4x supersampled)
+    # Ícone vetorial refinado da engrenagem dourada (traço fino 4x supersampled, fiel à prévia)
     gear_s = 4
     gs = 24 * gear_s
     gear_img = Image.new("RGBA", (gs, gs), (0, 0, 0, 0))
     gd = ImageDraw.Draw(gear_img)
-    cx = cy = gs // 2
-    gr = 9.0 * gear_s
-    for i in range(8):
-        ang = math.radians(i * 45)
-        x1 = cx + math.cos(ang) * (gr * 0.48)
-        y1 = cy + math.sin(ang) * (gr * 0.48)
-        x2 = cx + math.cos(ang) * gr
-        y2 = cy + math.sin(ang) * gr
-        gd.line((x1, y1, x2, y2), fill=(*GOLD_RGB, 255), width=int(gr * 0.28))
-    br, hr = gr * 0.68, gr * 0.30
-    gd.ellipse((cx - br, cy - br, cx + br, cy + br), fill=(*GOLD_RGB, 255))
-    gd.ellipse((cx - hr, cy - hr, cx + hr, cy + hr), fill=(*BG_HEADER_RGB, 255))
-    gear_img = gear_img.resize((24, 24), Image.Resampling.LANCZOS)
-    body.alpha_composite(gear_img, (18, (header_h - 24) // 2))
+    cx = cy = gs / 2.0
+    sw_g = max(4, int(round(1.7 * gear_s)))
+    # Contorno externo denteado (8 dentes suaves em traço fino)
+    pts_outer = []
+    n_teeth = 8
+    r_in = 7.0 * gear_s
+    r_out = 9.8 * gear_s
+    for i in range(n_teeth * 4):
+        ang = (i / (n_teeth * 4)) * (2.0 * math.pi)
+        phase = i % 4
+        rad_p = r_out if phase in (1, 2) else r_in
+        pts_outer.append((cx + math.cos(ang) * rad_p, cy + math.sin(ang) * rad_p))
+    pts_outer.append(pts_outer[0])
+    gd.line(pts_outer, fill=(*GOLD_RGB, 255), width=sw_g, joint="curve")
+    # Anel interno vazado
+    hr = 3.3 * gear_s
+    gd.ellipse((cx - hr, cy - hr, cx + hr, cy + hr), outline=(*GOLD_RGB, 255), width=sw_g)
+    gear_img = gear_img.resize((22, 22), Image.Resampling.LANCZOS)
+    body.alpha_composite(gear_img, (18, (header_h - 22) // 2))
 
     # Máscara suave dos 4 cantos arredondados
     mask = _rounded_mask_4x(w, h, r)
@@ -167,8 +287,43 @@ def _draw_rounded_rect_canvas(canvas: tk.Canvas, x1, y1, x2, y2, r, **kwargs):
 
 
 # ==================== COMPONENTES VISUAIS CUSTOMIZADOS ====================
+class RoundedCard(tk.Frame):
+    """Container com cantos arredondados 12px 4x anti-aliased em Pillow (zero cantos quadrados)."""
+
+    def __init__(self, parent, width: int, radius: int = 12, fill: str = BG_WELL, outline: str = DIVIDER, bg_parent: str = BG_SHELL, padx: int = 16, pady: int = 14):
+        super().__init__(parent, bg=bg_parent, width=width)
+        self._width = int(width)
+        self._radius = int(radius)
+        self._fill = fill
+        self._outline = outline
+        self._bg_parent = bg_parent
+        self._padx = int(padx)
+        self._pady = int(pady)
+        self._bg_img = None
+        self._last_size = (0, 0)
+
+        self._bg_canvas = tk.Canvas(self, width=self._width, height=40, bg=bg_parent, highlightthickness=0, bd=0)
+        self._bg_canvas.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+
+        self.inner = tk.Frame(self, bg=fill)
+        self.inner.pack(fill="both", expand=True, padx=padx, pady=pady)
+        self.bind("<Configure>", self._on_configure)
+
+    def _on_configure(self, ev):
+        w = max(20, int(ev.width))
+        h = max(20, int(ev.height))
+        if (w, h) == self._last_size:
+            return
+        self._last_size = (w, h)
+        self._bg_canvas.config(width=w, height=h)
+        self._bg_img = _render_rounded_rect_tk(w, h, self._radius, self._fill, self._bg_parent, self._outline)
+        self._bg_canvas.delete("all")
+        self._bg_canvas.create_image(0, 0, image=self._bg_img, anchor="nw")
+        tk.Misc.lower(self._bg_canvas)
+
+
 class RoundedButton(tk.Canvas):
-    """Botão arredondado vetorial com hover e estado desabilitado."""
+    """Botão arredondado 4x anti-aliased (Pillow) com suporte a gradiente metálico, hover e estado desabilitado."""
 
     def __init__(
         self,
@@ -182,6 +337,8 @@ class RoundedButton(tk.Canvas):
         fill=GREEN,
         hover_fill=GREEN_HOVER,
         disabled_fill=GREEN_DISABLED,
+        grad_bottom="",
+        hover_grad_bottom="",
         fg="#fafcfa",
         disabled_fg=TXT_DISABLED,
         outline="",
@@ -201,11 +358,14 @@ class RoundedButton(tk.Canvas):
         self._width = width
         self._height = height
         self._r = radius
+        self._bg_parent = bg_parent
         self._text = text
         self._command = command
         self._fill = fill
         self._hover_fill = hover_fill
         self._disabled_fill = disabled_fill
+        self._grad_bottom = grad_bottom
+        self._hover_grad_bottom = hover_grad_bottom or grad_bottom
         self._fg = fg
         self._disabled_fg = disabled_fg
         self._outline = outline
@@ -214,6 +374,7 @@ class RoundedButton(tk.Canvas):
         self._icon = icon
         self._hovered = False
         self._enabled = True
+        self._state_imgs = {}
 
         self.bind("<Enter>", self._on_enter)
         self.bind("<Leave>", self._on_leave)
@@ -234,6 +395,7 @@ class RoundedButton(tk.Canvas):
         if outline is not None:
             self._outline = outline
             self._hover_outline = outline
+            self._state_imgs.clear()
         self._redraw()
 
     def _on_enter(self, _ev=None):
@@ -253,21 +415,28 @@ class RoundedButton(tk.Canvas):
         self.delete("all")
         if not self._enabled:
             bg_c = self._disabled_fill
+            gb_c = ""
             fg_c = self._disabled_fg
             out_c = DIVIDER if self._outline else ""
         elif self._hovered:
             bg_c = self._hover_fill
+            gb_c = self._hover_grad_bottom
             fg_c = self._fg
             out_c = self._hover_outline
         else:
             bg_c = self._fill
+            gb_c = self._grad_bottom
             fg_c = self._fg
             out_c = self._outline
 
-        _draw_rounded_rect_canvas(
-            self, 1, 1, self._width - 1, self._height - 1, self._r,
-            fill=bg_c, outline=out_c, width=1 if out_c else 0
-        )
+        key = (bg_c, gb_c, out_c)
+        img = self._state_imgs.get(key)
+        if img is None:
+            img = _render_rounded_rect_tk(
+                self._width, self._height, self._r, bg_c, self._bg_parent, out_c, grad_bottom_hex=gb_c
+            )
+            self._state_imgs[key] = img
+        self.create_image(0, 0, image=img, anchor="nw")
 
         cx, cy = self._width / 2, self._height / 2
         if self._icon == "chevron":
@@ -666,10 +835,11 @@ class CleanScrollList(tk.Frame):
         self._width = width
         self._height = height
 
-        # Fundo arredondado recuado
+        # Fundo arredondado 4x anti-aliased com contorno sutil (fiel à prévia)
         self._bg_canvas = tk.Canvas(self, width=width, height=height, bg=bg_parent, highlightthickness=0, bd=0)
         self._bg_canvas.place(x=0, y=0)
-        _draw_rounded_rect_canvas(self._bg_canvas, 0, 0, width, height, 10, fill=BG_WELL, outline="")
+        self._bg_img = _render_rounded_rect_tk(width, height, 12, BG_WELL, bg_parent, DIVIDER)
+        self._bg_canvas.create_image(0, 0, image=self._bg_img, anchor="nw")
 
         self._scroll_canvas = tk.Canvas(
             self, bg=BG_WELL, highlightthickness=0, bd=0,
@@ -877,9 +1047,241 @@ def _format_tk_key_event(ev) -> str | None:
     return "+".join(parts)
 
 
+# ==================== ÍCONES VETORIAIS 4X (TWITCH, YOUTUBE, DASHBOARD, SIDEBAR) ====================
+def _render_platform_icon_tk(kind: str, size: int = 40, bg_hex: str = BG_WELL) -> ImageTk.PhotoImage:
+    """Renderiza ícones vetoriais 4x supersampled (Twitch #9146FF, YouTube #FF0033, Dashboard barras)."""
+    s = 4
+    w = size * s
+    bg_rgb = _hex_to_rgb(bg_hex, BG_WELL_RGB)
+    img = Image.new("RGBA", (w, w), (*bg_rgb, 255))
+    rad = int(round(10 * s))
+
+    if kind == "twitch":
+        tile = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+        d = ImageDraw.Draw(tile)
+        d.rounded_rectangle((0, 0, w - 1, w - 1), radius=rad, fill=(145, 70, 255, 255))
+        # Coordenadas exatas do SVG oficial viewBox="0 0 24 24" centralizado no tile 40x40
+        pad = w * 0.22
+        sc = (w - pad * 2) / 24.0
+        def _pt(x, y):
+            return (pad + x * sc, pad + y * sc)
+
+        outer = [
+            _pt(4.2, 2.0), _pt(21.0, 2.0), _pt(21.0, 13.1),
+            _pt(14.1, 20.0), _pt(10.0, 20.0), _pt(7.2, 22.8),
+            _pt(7.2, 20.0), _pt(2.0, 20.0), _pt(2.0, 5.8),
+        ]
+        d.polygon(outer, fill=(255, 255, 255, 255))
+        inner = [
+            _pt(4.8, 4.0), _pt(19.0, 4.0), _pt(19.0, 12.2),
+            _pt(15.8, 15.4), _pt(11.2, 15.4), _pt(8.4, 18.2),
+            _pt(8.4, 15.4), _pt(4.8, 15.4),
+        ]
+        d.polygon(inner, fill=(145, 70, 255, 255))
+        d.rounded_rectangle((*_pt(14.2, 6.8), *_pt(16.2, 12.0)), radius=max(1, int(0.5 * sc)), fill=(255, 255, 255, 255))
+        d.rounded_rectangle((*_pt(9.8, 6.8), *_pt(11.8, 12.0)), radius=max(1, int(0.5 * sc)), fill=(255, 255, 255, 255))
+        img = Image.alpha_composite(img, tile)
+    elif kind == "youtube":
+        tile = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+        ImageDraw.Draw(tile).rounded_rectangle((0, 0, w - 1, w - 1), radius=rad, fill=(255, 0, 51, 255))
+        # Reflexo interno translúcido composto via alpha_composite (sem sobrescrever alfa!)
+        sheen = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+        ImageDraw.Draw(sheen).rounded_rectangle(
+            (int(w * 0.14), int(w * 0.24), int(w * 0.86), int(w * 0.76)),
+            radius=int(w * 0.14),
+            fill=(255, 255, 255, 42),
+        )
+        tile = Image.alpha_composite(tile, sheen)
+        tri_layer = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+        ImageDraw.Draw(tri_layer).polygon(
+            [(w * 0.42, w * 0.34), (w * 0.42, w * 0.66), (w * 0.67, w * 0.50)],
+            fill=(255, 255, 255, 255),
+        )
+        tile = Image.alpha_composite(tile, tri_layer)
+        img = Image.alpha_composite(img, tile)
+    else:
+        # Tile escuro + ícone de 3 barras crescentes douradas com linha base (Dashboard)
+        tile = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+        d = ImageDraw.Draw(tile)
+        d.rounded_rectangle((1, 1, w - 2, w - 2), radius=int(round(8 * s)), fill=(25, 30, 42, 255), outline=(46, 56, 77, 255), width=s)
+        pad = w * 0.24
+        sc = (w - pad * 2) / 24.0
+        sw_l = max(3, int(round(2.1 * sc)))
+        gold_c = (232, 201, 90, 255)
+        # Linha base + 3 barras verticais finas (idênticas ao SVG da prévia)
+        d.line((pad + 3 * sc, pad + 19 * sc, pad + 21 * sc, pad + 19 * sc), fill=gold_c, width=sw_l)
+        for bx, by0 in ((7.0, 13.0), (12.0, 8.0), (17.0, 5.0)):
+            d.line((pad + bx * sc, pad + 19 * sc, pad + bx * sc, pad + by0 * sc), fill=gold_c, width=sw_l)
+        img = Image.alpha_composite(img, tile)
+
+    return ImageTk.PhotoImage(img.resize((size, size), Image.Resampling.LANCZOS).convert("RGB"))
+
+
+def _render_sidebar_icon_tk(kind: str, color_hex: str, bg_hex: str, size: int = 16) -> ImageTk.PhotoImage:
+    """Renderiza ícones 16x16 da barra lateral em Pillow 4x supersampled (100% suaves como SVG)."""
+    s = 4
+    w = size * s
+    bg_rgb = _hex_to_rgb(bg_hex, BG_SIDEBAR_RGB)
+    fg_rgb = _hex_to_rgb(color_hex, (164, 174, 192))
+    img = Image.new("RGBA", (w, w), (*bg_rgb, 255))
+    layer = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    sc = w / 24.0
+    sw = max(4, int(round(1.9 * sc)))
+    col = (*fg_rgb, 255)
+
+    def p(x, y):
+        return (x * sc, y * sc)
+
+    if kind == "monitor":
+        d.rounded_rectangle((*p(3, 4), *p(21, 16)), radius=int(2.2 * sc), outline=col, width=sw)
+        d.line((*p(12, 16), *p(12, 20)), fill=col, width=sw)
+        d.line((*p(8, 20), *p(16, 20)), fill=col, width=sw)
+    elif kind == "sliders":
+        for x, ky in ((5, 13), (12, 9), (19, 15)):
+            d.line((*p(x, 3.5), *p(x, 20.5)), fill=col, width=max(3, int(round(1.7 * sc))))
+            d.line((*p(x - 2.6, ky), *p(x + 2.6, ky)), fill=col, width=sw)
+    elif kind == "users":
+        d.ellipse((*p(5.2, 3.8), *p(12.8, 11.4)), outline=col, width=sw)
+        d.arc((*p(2.2, 14.0), *p(15.8, 25.0)), start=190, end=350, fill=col, width=sw)
+        d.arc((*p(14.0, 4.2), *p(19.6, 10.8)), start=280, end=80, fill=col, width=max(3, int(round(1.6 * sc))))
+        d.arc((*p(14.5, 14.2), *p(22.5, 24.5)), start=240, end=345, fill=col, width=max(3, int(round(1.6 * sc))))
+    elif kind == "keyboard":
+        d.rounded_rectangle((*p(2.2, 6.0), *p(21.8, 18.0)), radius=int(2.2 * sc), outline=col, width=sw)
+        r_k = 1.1 * sc
+        for kx in (6.5, 10.2, 13.8, 17.5):
+            cx, cy = p(kx, 10.2)
+            d.ellipse((cx - r_k, cy - r_k, cx + r_k, cy + r_k), fill=col)
+        d.line((*p(8, 14.2), *p(16, 14.2)), fill=col, width=sw)
+    elif kind == "bars":
+        d.line((*p(3, 19.5), *p(21, 19.5)), fill=col, width=max(3, int(round(1.7 * sc))))
+        for bx, by0 in ((6.5, 13.5), (12.0, 9.0), (17.5, 5.0)):
+            d.line((*p(bx, 19.5), *p(bx, by0)), fill=col, width=sw)
+    elif kind == "star":
+        pts = []
+        for i in range(10):
+            ang = math.radians(-90 + i * 36)
+            r = 9.4 if i % 2 == 0 else 4.2
+            pts.append(p(12 + math.cos(ang) * r, 12.2 + math.sin(ang) * r))
+        pts.append(pts[0])
+        d.line(pts, fill=col, width=sw, joint="curve")
+
+    img = Image.alpha_composite(img, layer)
+    return ImageTk.PhotoImage(img.resize((size, size), Image.Resampling.LANCZOS).convert("RGB"))
+
+
+def _render_status_dot_tk(color_hex: str, bg_hex: str, size: int = 13) -> ImageTk.PhotoImage:
+    """Renderiza ponto de status 7px com halo luminoso suave 4x anti-aliased."""
+    s = 4
+    w = size * s
+    bg_rgb = _hex_to_rgb(bg_hex, BG_SIDEBAR_RGB)
+    c_rgb = _hex_to_rgb(color_hex, (218, 108, 112))
+    img = Image.new("RGBA", (w, w), (*bg_rgb, 255))
+    glow = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+    cx = cy = w / 2.0
+    r = 3.6 * s
+    ImageDraw.Draw(glow).ellipse((cx - r, cy - r, cx + r, cy + r), fill=(*c_rgb, 160))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=2.0 * s))
+    img = Image.alpha_composite(img, glow)
+    dot = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+    ImageDraw.Draw(dot).ellipse((cx - r, cy - r, cx + r, cy + r), fill=(*c_rgb, 255))
+    img = Image.alpha_composite(img, dot)
+    return ImageTk.PhotoImage(img.resize((size, size), Image.Resampling.LANCZOS).convert("RGB"))
+
+
+class SidebarNavItem(tk.Canvas):
+    """Item da barra lateral (Estilo 1 em Pillow 4x: fundo elevado + barrinha dourada + ícone dourado + texto branco bold)."""
+
+    def __init__(self, parent, label: str, icon_kind: str, on_select, width: int = 184, height: int = 40):
+        super().__init__(
+            parent, width=width, height=height, bg=BG_SIDEBAR,
+            highlightthickness=0, bd=0, cursor="hand2"
+        )
+        self._width = width
+        self._height = height
+        self._label = label
+        self._icon_kind = icon_kind
+        self._on_select = on_select
+        self._active = False
+        self._hovered = False
+        self._dot_color = None
+        self._bg_imgs = {}
+        self._icon_imgs = {}
+        self._dot_imgs = {}
+
+        self.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.bind("<Button-1>", lambda _e: self._on_select())
+        self._redraw()
+
+    def set_active(self, active: bool):
+        flag = bool(active)
+        if flag != self._active:
+            self._active = flag
+            self._redraw()
+
+    def set_dot(self, color: str | None):
+        if color != self._dot_color:
+            self._dot_color = color
+            self._redraw()
+
+    def _set_hover(self, h: bool):
+        if h != self._hovered:
+            self._hovered = h
+            self._redraw()
+
+    def _redraw(self):
+        self.delete("all")
+        if self._active:
+            state_k = "active"
+            row_bg = BG_SURFACE
+            icon_c = GOLD
+            txt_c = "#f4f7fc"
+            fnt = FONT_NAV_SB
+        elif self._hovered:
+            state_k = "hover"
+            row_bg = "#161b27"
+            icon_c = TXT_PRI
+            txt_c = TXT_PRI
+            fnt = FONT_NAV
+        else:
+            state_k = "idle"
+            row_bg = BG_SIDEBAR
+            icon_c = TXT_SEC
+            txt_c = TXT_SEC
+            fnt = FONT_NAV
+
+        if state_k != "idle":
+            bg_img = self._bg_imgs.get(state_k)
+            if bg_img is None:
+                bg_img = _render_rounded_rect_tk(
+                    self._width, self._height, 10, row_bg, BG_SIDEBAR,
+                    left_bar_hex=(GOLD if state_k == "active" else ""), left_bar_pad=8
+                )
+                self._bg_imgs[state_k] = bg_img
+            self.create_image(0, 0, image=bg_img, anchor="nw")
+
+        cy = self._height // 2
+        ik = (icon_c, row_bg)
+        ico_img = self._icon_imgs.get(ik)
+        if ico_img is None:
+            ico_img = _render_sidebar_icon_tk(self._icon_kind, icon_c, row_bg, size=16)
+            self._icon_imgs[ik] = ico_img
+        self.create_image(20, cy, image=ico_img, anchor="center")
+        self.create_text(36, cy, text=self._label, fill=txt_c, font=fnt, anchor="w")
+
+        if self._dot_color:
+            dk = (self._dot_color, row_bg)
+            dot_img = self._dot_imgs.get(dk)
+            if dot_img is None:
+                dot_img = _render_status_dot_tk(self._dot_color, row_bg, size=13)
+                self._dot_imgs[dk] = dot_img
+            self.create_image(self._width - 13, cy, image=dot_img, anchor="center")
+
+
 # ==================== CONSTRUTOR PRINCIPAL DA JANELA ====================
 def open_settings_window(app, app_version: str, class_map: dict, special_summon_names: set):
-    """Abre (ou traz para frente) a janela moderna de Configurações."""
+    """Abre (ou traz para frente) a janela moderna de Configurações com barra lateral."""
     if hasattr(app, "settings_window") and app.settings_window and app.settings_window.winfo_exists():
         try:
             app.settings_window.deiconify()
@@ -906,33 +1308,34 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
 
     scr_w = app.root.winfo_screenwidth()
     scr_h = app.root.winfo_screenheight()
-    win_w = min(WIN_W, max(760, scr_w - 40))
-    win_h = min(WIN_H, max(540, scr_h - 60))
+    win_w = min(WIN_W, max(720, scr_w - 40))
+    win_h = min(WIN_H, max(500, scr_h - 60))
     win_x = max(12, (scr_w - win_w) // 2)
     win_y = max(12, (scr_h - win_h) // 2)
     tw.geometry(f"{win_w}x{win_h}+{win_x}+{win_y}")
 
-    # Canvas raiz que carrega o shell com os 4 cantos arredondados + cabeçalho
+    # Canvas raiz com shell 4 cantos arredondados + cabeçalho + barra lateral + rodapé
     shell_canvas = tk.Canvas(tw, width=win_w, height=win_h, bg=CHROMA_KEY, highlightthickness=0, bd=0)
     shell_canvas.pack(fill="both", expand=True)
 
-    shell_img = _render_window_shell_image(win_w, win_h, HEADER_H, CORNER_RADIUS, FOOTER_H)
-    tw._shell_img = shell_img  # mantém referência viva contra GC
+    shell_img = _render_window_shell_image(win_w, win_h, HEADER_H, CORNER_RADIUS, FOOTER_H, SIDEBAR_W)
+    tw._shell_img = shell_img
+    tw._extra_imgs = []  # mantém referências de ícones PIL vivos contra GC
     shell_canvas.create_image(0, 0, image=shell_img, anchor="nw")
 
     # Rodapé institucional (aviso obrigatório de não-afiliação Ankama, >= 10px)
     shell_canvas.create_text(
         win_w // 2, win_h - FOOTER_H // 2,
         text='WAKFU é um MMORPG publicado pela Ankama. "Wakfu Damage Meter" é uma ferramenta não oficial sem vínculo com a Ankama.',
-        fill=TXT_MUTED, font=FONT_SM, anchor="center"
+        fill=TXT_MUTED, font=FONT_XS, anchor="center"
     )
 
-    # Textos do cabeçalho (limpo, sem cápsula decorativa)
-    shell_canvas.create_text(50, HEADER_H // 2, text="Configurações", fill=TXT_PRI, font=FONT_TITLE, anchor="w")
+    # Cabeçalho
+    shell_canvas.create_text(48, HEADER_H // 2, text="Configurações", fill=TXT_PRI, font=FONT_TITLE, anchor="w")
     shell_canvas.create_text(
-        180, HEADER_H // 2 + 1,
+        166, HEADER_H // 2 + 1,
         text=f"Wakfu Damage Meter · v{app_version}",
-        fill=TXT_MUTED, font=FONT_SM, anchor="w"
+        fill=TXT_MUTED, font=FONT_XS, anchor="w"
     )
 
     # Fechamento limpo
@@ -990,21 +1393,81 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     mono_skills_only_var = tk.BooleanVar(value=bool(getattr(app, "mono_skills_only", False)))
     app._settings_mono_char_var = mono_char_var
 
-    # ==================== GEOMETRIA DAS 2 COLUNAS ====================
-    pad_x = 26
-    mid_x = win_w // 2
-    col_w = mid_x - pad_x - 22
-    lx = pad_x
-    rx = mid_x + 22
+    # ==================== GEOMETRIA BARRA LATERAL + PAINEL DE CONTEÚDO ====================
+    body_h = win_h - HEADER_H - FOOTER_H
+    sidebar_frame = tk.Frame(tw, bg=BG_SIDEBAR, width=SIDEBAR_W - 2, height=body_h - 4)
+    sidebar_frame.pack_propagate(False)
+    shell_canvas.create_window(1, HEADER_H + 2, window=sidebar_frame, anchor="nw")
 
-    col_h = win_h - HEADER_H - FOOTER_H - 22
-    left_col = tk.Frame(tw, bg=BG_SHELL, width=col_w, height=col_h)
-    left_col.pack_propagate(False)
-    shell_canvas.create_window(lx, HEADER_H + 16, window=left_col, anchor="nw")
+    content_pad_x = 26
+    content_pad_y = 20
+    content_w = win_w - SIDEBAR_W - (content_pad_x * 2) - 2
+    content_h = body_h - (content_pad_y * 2)
+    content_host = tk.Frame(tw, bg=BG_SHELL, width=content_w, height=content_h)
+    content_host.pack_propagate(False)
+    shell_canvas.create_window(SIDEBAR_W + content_pad_x, HEADER_H + content_pad_y, window=content_host, anchor="nw")
 
-    right_col = tk.Frame(tw, bg=BG_SHELL, width=col_w, height=col_h)
-    right_col.pack_propagate(False)
-    shell_canvas.create_window(rx, HEADER_H + 16, window=right_col, anchor="nw")
+    # ==================== BARRA LATERAL (OPÇÃO A + ESTILO 1 + MODO ATIVO) ====================
+    nav_box = tk.Frame(sidebar_frame, bg=BG_SIDEBAR)
+    nav_box.pack(fill="x", padx=9, pady=(14, 0))
+
+    tab_frames = {}
+    nav_items = {}
+    active_tab_key = {"key": "exibicao"}
+
+    def _select_tab(key: str):
+        _close_mono_dropdown()
+        active_tab_key["key"] = key
+        for k, item in nav_items.items():
+            item.set_active(k == key)
+        for k, fr in tab_frames.items():
+            if k == key:
+                fr.place(x=0, y=0, width=content_w, height=content_h)
+            else:
+                fr.place_forget()
+
+    nav_spec_top = (
+        ("exibicao", "Exibição", "monitor"),
+        ("aparencia", "Aparência e Escalas", "sliders"),
+        ("companheiros", "Companheiros", "users"),
+    )
+    nav_spec_bottom = (
+        ("sistema", "Atalhos e Log", "keyboard"),
+        ("dashboard", "Dashboard", "bars"),
+        ("colaboradores", "Colaboradores", "star"),
+    )
+
+    for key, label, icon_k in nav_spec_top:
+        btn = SidebarNavItem(nav_box, label, icon_k, on_select=lambda k=key: _select_tab(k), width=SIDEBAR_W - 20, height=40)
+        btn.pack(fill="x", pady=2)
+        nav_items[key] = btn
+
+    tk.Frame(nav_box, bg=DIVIDER, height=1).pack(fill="x", padx=8, pady=9)
+
+    for key, label, icon_k in nav_spec_bottom:
+        btn = SidebarNavItem(nav_box, label, icon_k, on_select=lambda k=key: _select_tab(k), width=SIDEBAR_W - 20, height=40)
+        btn.pack(fill="x", pady=2)
+        nav_items[key] = btn
+
+    # Card "Modo ativo" preservado intacto no rodapé da barra lateral (Pillow 4x arredondado)
+    mode_card_w = SIDEBAR_W - 22
+    mode_card_h = 56
+    mode_card_bg_img = _render_rounded_rect_tk(mode_card_w, mode_card_h, 12, BG_HEADER, BG_SIDEBAR, DIVIDER)
+    tw._extra_imgs.append(mode_card_bg_img)
+    mode_card_canvas = tk.Canvas(sidebar_frame, width=mode_card_w, height=mode_card_h, bg=BG_SIDEBAR, highlightthickness=0, bd=0)
+    mode_card_canvas.pack(side="bottom", padx=10, pady=(0, 12))
+
+    def _draw_mode_card():
+        mode_card_canvas.delete("all")
+        mode_card_canvas.create_image(0, 0, image=mode_card_bg_img, anchor="nw")
+        mode_card_canvas.create_text(12, 17, text="Modo ativo", fill=TXT_MUTED, font=FONT_XS, anchor="w")
+        is_m = (display_mode_var.get() == "monoconta" and app.mono_overlay is not None)
+        mode_txt = "Modo Foco (Solo / Heróis)" if is_m else "Modo Padrão (Equipe)"
+        mode_card_canvas.create_text(12, 37, text=mode_txt, fill=GOLD, font=FONT_BODY_SB, anchor="w")
+
+    # Cria os 6 frames de conteúdo
+    for key in ("exibicao", "aparencia", "companheiros", "sistema", "dashboard", "colaboradores"):
+        tab_frames[key] = tk.Frame(content_host, bg=BG_SHELL, width=content_w, height=content_h)
 
     # ==================== DROPDOWN CUSTOMIZADO DE PERSONAGENS ====================
     def _close_mono_dropdown():
@@ -1053,7 +1516,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
             + (1 + len(other_chars) if other_chars else 0)
         )
         if total_rows > 10:
-            d_canvas = tk.Canvas(inner_d, bg=BG_HEADER, height=230, highlightthickness=0, bd=0)
+            d_canvas = tk.Canvas(inner_d, bg=BG_HEADER, height=220, highlightthickness=0, bd=0)
             d_sb = tk.Scrollbar(inner_d, orient="vertical", command=d_canvas.yview)
             list_d = tk.Frame(d_canvas, bg=BG_HEADER)
             list_d.bind("<Configure>", lambda _e: d_canvas.configure(scrollregion=d_canvas.bbox("all")))
@@ -1076,10 +1539,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
             _d_wheel = None
 
         def _add_d_hdr(txt):
-            lbl = tk.Label(
-                list_d, text=txt, bg=BG_HEADER, fg=TXT_MUTED,
-                font=FONT_SM_SB, anchor="w", padx=8, pady=3
-            )
+            lbl = tk.Label(list_d, text=txt, bg=BG_HEADER, fg=TXT_MUTED, font=FONT_SM_SB, anchor="w", padx=8, pady=3)
             lbl.pack(fill="x")
             if _d_wheel:
                 lbl.bind("<MouseWheel>", _d_wheel)
@@ -1136,7 +1596,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
             ry_d = mono_input_row.winfo_rooty() + mono_input_row.winfo_height() + 4
             rw_d = max(240, mono_input_row.winfo_width() - 80)
         except Exception:
-            rx_d, ry_d, rw_d = win_x + lx, win_y + 220, 260
+            rx_d, ry_d, rw_d = win_x + SIDEBAR_W + content_pad_x, win_y + 220, 280
         dh_d = max(36, drop.winfo_reqheight())
         dx_d = max(4, min(rx_d, scr_w - rw_d - 6))
         dy_d = max(4, min(ry_d, scr_h - dh_d - 8))
@@ -1148,38 +1608,40 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         drop.lift()
         drop.focus_force()
 
-    # ==================== COLUNA ESQUERDA — SEÇÃO 1: MODO DE EXIBIÇÃO ====================
-    tk.Label(left_col, text="Modo de exibição", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x")
+    # ==================== ABA 1: EXIBIÇÃO ====================
+    tab_ex = tab_frames["exibicao"]
+    tk.Label(tab_ex, text="Modo de exibição", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x")
     tk.Label(
-        left_col, text="Escolha entre a barra de equipe ou o painel focado por turno.",
+        tab_ex, text="Escolha entre a barra de equipe ou o painel focado por turno.",
         bg=BG_SHELL, fg=TXT_SEC, font=FONT_SM, anchor="w"
-    ).pack(fill="x", pady=(1, 10))
+    ).pack(fill="x", pady=(1, 12))
 
     def _on_mode_change():
         app._set_display_mode(display_mode_var.get())
         _update_mono_char_ui()
 
     mode_seg = SegmentedControl(
-        left_col, display_mode_var, command=_on_mode_change,
-        width=col_w, mono_available=(app.mono_overlay is not None)
+        tab_ex, display_mode_var, command=_on_mode_change,
+        width=content_w, mono_available=(app.mono_overlay is not None)
     )
     mode_seg.pack(anchor="w")
 
-    mode_desc_lbl = tk.Label(left_col, text="", bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="w")
+    mode_desc_lbl = tk.Label(tab_ex, text="", bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="w")
     mode_desc_lbl.pack(fill="x", pady=(6, 12))
 
-    # Personagem monitorado
+    tk.Frame(tab_ex, bg=DIVIDER, height=1).pack(fill="x", pady=(0, 14))
+
     mono_char_lbl = tk.Label(
-        left_col, text="Personagem inicial ou inspeção manual",
+        tab_ex, text="Personagem inicial ou inspeção manual",
         bg=BG_SHELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w"
     )
-    mono_char_lbl.pack(fill="x", pady=(0, 5))
+    mono_char_lbl.pack(fill="x", pady=(0, 6))
 
-    mono_input_row = tk.Frame(left_col, bg=BG_SHELL)
+    mono_input_row = tk.Frame(tab_ex, bg=BG_SHELL)
     mono_input_row.pack(fill="x")
 
     mono_input = RoundedInput(
-        mono_input_row, mono_char_var, width=col_w - 114, height=32,
+        mono_input_row, mono_char_var, width=content_w - 114, height=32,
         placeholder="Nome do personagem...", on_return=_apply_mono_char
     )
     mono_input.pack(side="left")
@@ -1200,8 +1662,8 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     mono_save_btn.pack(side="left", padx=(6, 0))
 
     # Troca automática por turno (Heróis)
-    auto_hdr = tk.Frame(left_col, bg=BG_SHELL)
-    auto_hdr.pack(fill="x", pady=(14, 4))
+    auto_hdr = tk.Frame(tab_ex, bg=BG_SHELL)
+    auto_hdr.pack(fill="x", pady=(16, 4))
 
     auto_txt_box = tk.Frame(auto_hdr, bg=BG_SHELL)
     auto_txt_box.pack(side="left", fill="x", expand=True)
@@ -1222,9 +1684,8 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     auto_switch = ToggleSwitch(auto_hdr, mono_auto_var, command=_on_mono_auto_toggle)
     auto_switch.pack(side="right", pady=2)
 
-    # Área interativa de chips de Heróis (altura estável para manter simetria)
-    heroes_box = tk.Frame(left_col, bg=BG_SHELL, height=64)
-    heroes_box.pack(fill="x", pady=(2, 0))
+    heroes_box = tk.Frame(tab_ex, bg=BG_SHELL, height=64)
+    heroes_box.pack(fill="x", pady=(4, 0))
     heroes_box.pack_propagate(False)
 
     hero_add_open = {"open": False}
@@ -1325,12 +1786,11 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
                 fg=GREEN_TXT,
             )
 
-        # Inline add input quando usuário clica "+ Adicionar"
         if hero_add_open["open"] and active_h:
             add_r = tk.Frame(heroes_box, bg=BG_SHELL)
             add_r.pack(fill="x", pady=(4, 2))
             hi = RoundedInput(
-                add_r, new_hero_var, width=col_w - 134, height=30,
+                add_r, new_hero_var, width=content_w - 134, height=30,
                 placeholder="Nome do herói...", on_return=_add_hero_char
             )
             hi.pack(side="left")
@@ -1356,13 +1816,10 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
 
         cur_row = row1
         used_w = 0
-        max_w = col_w
-        shown = 0
-
         for cname in candidates:
             is_sel = (cname in app.mono_hero_chars)
             est_w = max(56, len(cname) * 7 + (22 if is_sel else 10) + 10)
-            if used_w + est_w + 6 > max_w:
+            if used_w + est_w + 6 > content_w:
                 if cur_row is row1:
                     cur_row = row2
                     used_w = 0
@@ -1374,11 +1831,9 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
             )
             chip.pack(side="left", padx=(0, 6))
             used_w += cw + 6
-            shown += 1
 
-        # Chip "+ Adicionar" sempre acessível
         add_est = 86
-        if used_w + add_est > max_w and cur_row is row1:
+        if used_w + add_est > content_w and cur_row is row1:
             cur_row = row2
         add_chip, _ = _make_hero_chip(
             cur_row, "+ Adicionar", selected=False, enabled=active_h,
@@ -1387,9 +1842,10 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         )
         add_chip.pack(side="left")
 
-    # Modo Só Skills (oculta contador de dano do topo em combate)
-    sk_only_hdr = tk.Frame(left_col, bg=BG_SHELL)
-    sk_only_hdr.pack(fill="x", pady=(6, 0))
+    # Modo Só Skills
+    tk.Frame(tab_ex, bg=DIVIDER, height=1).pack(fill="x", pady=(10, 12))
+    sk_only_hdr = tk.Frame(tab_ex, bg=BG_SHELL)
+    sk_only_hdr.pack(fill="x")
 
     sk_only_txt = tk.Frame(sk_only_hdr, bg=BG_SHELL)
     sk_only_txt.pack(side="left", fill="x", expand=True)
@@ -1413,297 +1869,184 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     sk_only_switch = ToggleSwitch(sk_only_hdr, mono_skills_only_var, command=_on_mono_skills_only_toggle)
     sk_only_switch.pack(side="right", pady=2)
 
-    # Divisória horizontal esquerda
-    tk.Frame(left_col, bg=DIVIDER, height=1).pack(fill="x", pady=(8, 12))
-
-    # ==================== COLUNA ESQUERDA — SEÇÃO 2: APARÊNCIA E SISTEMA ====================
-    tk.Label(left_col, text="Aparência e sistema", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x", pady=(0, 8))
-
-    # Slot adaptativo de sliders (2 sliders ativos por modo, sem controles mortos!)
-    sliders_slot = tk.Frame(left_col, bg=BG_SHELL, height=96)
-    sliders_slot.pack(fill="x", pady=(0, 6))
-    sliders_slot.pack_propagate(False)
+    # ==================== ABA 2: APARÊNCIA E ESCALAS ====================
+    tab_ap = tab_frames["aparencia"]
+    tk.Label(tab_ap, text="Aparência e escalas", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x")
+    tk.Label(
+        tab_ap, text="Ajuste o tamanho de cada elemento de forma independente com visualização ao vivo.",
+        bg=BG_SHELL, fg=TXT_SEC, font=FONT_SM, anchor="w"
+    ).pack(fill="x", pady=(1, 14))
 
     classic_scale_var = getattr(app, "classic_scale_var", None)
     if classic_scale_var is None:
         classic_scale_var = tk.IntVar(value=int(getattr(app, "classic_scale_percent", 100)))
-    mono_scale_var = getattr(app, "mono_scale_var", None)
-    if mono_scale_var is None:
-        mono_scale_var = tk.IntVar(value=int(getattr(app, "mono_scale_percent", 100)))
+
+    mono_header_scale_var = getattr(app, "mono_header_scale_var", None)
+    if mono_header_scale_var is None:
+        mono_header_scale_var = tk.IntVar(
+            value=int(getattr(app, "mono_header_scale_percent", getattr(app, "mono_scale_percent", 100)))
+        )
+    mono_cards_scale_var = getattr(app, "mono_cards_scale_var", None)
+    if mono_cards_scale_var is None:
+        mono_cards_scale_var = tk.IntVar(
+            value=int(getattr(app, "mono_cards_scale_percent", getattr(app, "mono_scale_percent", 100)))
+        )
     rail_scale_var = getattr(app, "mono_party_rail_scale_var", None)
     if rail_scale_var is None:
         rail_scale_var = tk.IntVar(value=int(getattr(app, "mono_party_rail_scale_percent", 100)))
 
-    # --- Sliders do Modo Padrão (Opacidade + Tamanho Modo Padrão) ---
-    classic_sliders_frame = tk.Frame(sliders_slot, bg=BG_SHELL)
+    # Debounce curto (~16ms) para manter fluidez total ao arrastar sliders de 75% até 150%
+    _slider_jobs = {}
 
-    op_hdr = tk.Frame(classic_sliders_frame, bg=BG_SHELL)
+    def _schedule_slider_cb(slot_key: str, cb, val: int):
+        old_id = _slider_jobs.get(slot_key)
+        if old_id is not None:
+            try:
+                tw.after_cancel(old_id)
+            except Exception:
+                pass
+        def _run():
+            _slider_jobs[slot_key] = None
+            if callable(cb):
+                cb(val)
+        _slider_jobs[slot_key] = tw.after(16, _run)
+
+    sliders_slot = tk.Frame(tab_ap, bg=BG_SHELL)
+    sliders_slot.pack(fill="both", expand=True)
+
+    # --- Container Modo Padrão (RoundedCard 12px 4x anti-aliased) ---
+    classic_sliders_frame = tk.Frame(sliders_slot, bg=BG_SHELL)
+    cls_card_wrap = RoundedCard(classic_sliders_frame, width=content_w, radius=12, fill=BG_WELL, outline=DIVIDER, bg_parent=BG_SHELL, padx=16, pady=15)
+    cls_card_wrap.pack(fill="x")
+    cls_card = cls_card_wrap.inner
+    inner_sl_w = content_w - 36
+
+    op_hdr = tk.Frame(cls_card, bg=BG_WELL)
     op_hdr.pack(fill="x")
-    tk.Label(op_hdr, text="Opacidade do fundo (Modo Padrão)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
-    opacity_val_lbl = tk.Label(op_hdr, text=f"{int(app.opacity_var.get())}%", bg=BG_SHELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
+    tk.Label(op_hdr, text="Opacidade do fundo (Modo Padrão)", bg=BG_WELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    opacity_val_lbl = tk.Label(op_hdr, text=f"{int(app.opacity_var.get())}%", bg=BG_WELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
     opacity_val_lbl.pack(side="right")
 
     def _on_opacity_slider(val: int):
         opacity_val_lbl.config(text=f"{int(val)}%")
         app._on_opacity_change(val)
 
-    opacity_slider = GoldenSlider(classic_sliders_frame, app.opacity_var, command=_on_opacity_slider, width=col_w, min_val=10, max_val=100, step=1)
-    opacity_slider.pack(anchor="w", pady=(3, 8))
+    opacity_slider = GoldenSlider(cls_card, app.opacity_var, command=_on_opacity_slider, width=inner_sl_w, bg_parent=BG_WELL, min_val=10, max_val=100, step=1)
+    opacity_slider.pack(anchor="w", pady=(5, 10))
 
-    cs_hdr = tk.Frame(classic_sliders_frame, bg=BG_SHELL)
+    tk.Frame(cls_card, bg=DIVIDER, height=1).pack(fill="x", pady=(2, 12))
+
+    cs_hdr = tk.Frame(cls_card, bg=BG_WELL)
     cs_hdr.pack(fill="x")
-    tk.Label(cs_hdr, text="Tamanho do Modo Padrão (75% a 150%)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
-    classic_scale_val_lbl = tk.Label(cs_hdr, text=f"{int(classic_scale_var.get())}%", bg=BG_SHELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
+    tk.Label(cs_hdr, text="Tamanho do Modo Padrão (75% a 150%)", bg=BG_WELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    classic_scale_val_lbl = tk.Label(cs_hdr, text=f"{int(classic_scale_var.get())}%", bg=BG_WELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
     classic_scale_val_lbl.pack(side="right")
 
     def _on_classic_scale_slider(val: int):
         classic_scale_val_lbl.config(text=f"{int(val)}%")
-        cb = getattr(app, "_on_classic_scale_changed", None)
-        if cb:
-            cb(val)
+        _schedule_slider_cb("classic", getattr(app, "_on_classic_scale_changed", None), val)
 
     classic_scale_slider = GoldenSlider(
-        classic_sliders_frame, classic_scale_var, command=_on_classic_scale_slider,
-        width=col_w, min_val=75, max_val=150, step=5, default_mark=100
+        cls_card, classic_scale_var, command=_on_classic_scale_slider,
+        width=inner_sl_w, bg_parent=BG_WELL, min_val=75, max_val=150, step=5, default_mark=100
     )
-    classic_scale_slider.pack(anchor="w", pady=(3, 0))
+    classic_scale_slider.pack(anchor="w", pady=(5, 2))
 
-    # --- Sliders do Modo Foco (Tamanho Modo Foco direita + Tamanho Barra Lateral esquerda) ---
+    # --- Container Modo Foco (RoundedCard 12px 4x anti-aliased com 3 escalas independentes) ---
     mono_sliders_frame = tk.Frame(sliders_slot, bg=BG_SHELL)
+    mono_card_wrap = RoundedCard(mono_sliders_frame, width=content_w, radius=12, fill=BG_WELL, outline=DIVIDER, bg_parent=BG_SHELL, padx=16, pady=15)
+    mono_card_wrap.pack(fill="x")
+    mono_card = mono_card_wrap.inner
 
-    ms_hdr = tk.Frame(mono_sliders_frame, bg=BG_SHELL)
-    ms_hdr.pack(fill="x")
-    tk.Label(ms_hdr, text="Tamanho do Modo Foco · direita (75% a 150%)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
-    mono_scale_val_lbl = tk.Label(ms_hdr, text=f"{int(mono_scale_var.get())}%", bg=BG_SHELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
-    mono_scale_val_lbl.pack(side="right")
+    # 1) Topo · contador de dano
+    mh_hdr = tk.Frame(mono_card, bg=BG_WELL)
+    mh_hdr.pack(fill="x")
+    tk.Label(mh_hdr, text="Tamanho do Topo · contador de dano (75% a 150%)", bg=BG_WELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    mono_hdr_scale_val_lbl = tk.Label(mh_hdr, text=f"{int(mono_header_scale_var.get())}%", bg=BG_WELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
+    mono_hdr_scale_val_lbl.pack(side="right")
 
-    def _on_mono_scale_slider(val: int):
-        mono_scale_val_lbl.config(text=f"{int(val)}%")
-        cb = getattr(app, "_on_mono_scale_changed", None)
-        if cb:
-            cb(val)
+    def _on_mono_hdr_slider(val: int):
+        mono_hdr_scale_val_lbl.config(text=f"{int(val)}%")
+        cb = getattr(app, "_on_mono_header_scale_changed", getattr(app, "_on_mono_scale_changed", None))
+        _schedule_slider_cb("mono_hdr", cb, val)
 
-    mono_scale_slider = GoldenSlider(
-        mono_sliders_frame, mono_scale_var, command=_on_mono_scale_slider,
-        width=col_w, min_val=75, max_val=150, step=5, default_mark=100
+    mono_hdr_slider = GoldenSlider(
+        mono_card, mono_header_scale_var, command=_on_mono_hdr_slider,
+        width=inner_sl_w, bg_parent=BG_WELL, min_val=75, max_val=150, step=5, default_mark=100
     )
-    mono_scale_slider.pack(anchor="w", pady=(3, 8))
+    mono_hdr_slider.pack(anchor="w", pady=(4, 2))
+    tk.Label(mono_card, text="Controla o total de dano, barra de progresso, recorde e pílula fora de combate.", bg=BG_WELL, fg=TXT_MUTED, font=FONT_XS, anchor="w").pack(fill="x", pady=(0, 8))
 
-    rs_hdr = tk.Frame(mono_sliders_frame, bg=BG_SHELL)
+    tk.Frame(mono_card, bg=DIVIDER, height=1).pack(fill="x", pady=(2, 11))
+
+    # 2) Cards · skills por turno
+    mc_hdr = tk.Frame(mono_card, bg=BG_WELL)
+    mc_hdr.pack(fill="x")
+    tk.Label(mc_hdr, text="Tamanho dos Cards · skills por turno (75% a 150%)", bg=BG_WELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    mono_cards_scale_val_lbl = tk.Label(mc_hdr, text=f"{int(mono_cards_scale_var.get())}%", bg=BG_WELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
+    mono_cards_scale_val_lbl.pack(side="right")
+
+    def _on_mono_cards_slider(val: int):
+        mono_cards_scale_val_lbl.config(text=f"{int(val)}%")
+        cb = getattr(app, "_on_mono_cards_scale_changed", getattr(app, "_on_mono_scale_changed", None))
+        _schedule_slider_cb("mono_cards", cb, val)
+
+    mono_cards_slider = GoldenSlider(
+        mono_card, mono_cards_scale_var, command=_on_mono_cards_slider,
+        width=inner_sl_w, bg_parent=BG_WELL, min_val=75, max_val=150, step=5, default_mark=100
+    )
+    mono_cards_slider.pack(anchor="w", pady=(4, 2))
+    tk.Label(mono_card, text="Controla os cards T1/T2/T3, ícones de magias, selos xN e danos compactos.", bg=BG_WELL, fg=TXT_MUTED, font=FONT_XS, anchor="w").pack(fill="x", pady=(0, 8))
+
+    tk.Frame(mono_card, bg=DIVIDER, height=1).pack(fill="x", pady=(2, 11))
+
+    # 3) Barra Lateral · equipe à esquerda
+    rs_hdr = tk.Frame(mono_card, bg=BG_WELL)
     rs_hdr.pack(fill="x")
-    tk.Label(rs_hdr, text="Tamanho da Barra Lateral · esquerda (75% a 150%)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
-    rail_scale_val_lbl = tk.Label(rs_hdr, text=f"{int(rail_scale_var.get())}%", bg=BG_SHELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
+    tk.Label(rs_hdr, text="Tamanho da Barra Lateral · equipe à esquerda (75% a 150%)", bg=BG_WELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    rail_scale_val_lbl = tk.Label(rs_hdr, text=f"{int(rail_scale_var.get())}%", bg=BG_WELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
     rail_scale_val_lbl.pack(side="right")
 
     def _on_rail_scale_slider(val: int):
         rail_scale_val_lbl.config(text=f"{int(val)}%")
-        cb = getattr(app, "_on_mono_party_rail_scale_changed", None)
-        if cb:
-            cb(val)
+        _schedule_slider_cb("rail", getattr(app, "_on_mono_party_rail_scale_changed", None), val)
 
     rail_scale_slider = GoldenSlider(
-        mono_sliders_frame, rail_scale_var, command=_on_rail_scale_slider,
-        width=col_w, min_val=75, max_val=150, step=5, default_mark=100
+        mono_card, rail_scale_var, command=_on_rail_scale_slider,
+        width=inner_sl_w, bg_parent=BG_WELL, min_val=75, max_val=150, step=5, default_mark=100
     )
-    rail_scale_slider.pack(anchor="w", pady=(3, 0))
+    rail_scale_slider.pack(anchor="w", pady=(4, 2))
+    tk.Label(mono_card, text="Controla os retratos verticais do ranking de equipe no Modo Foco.", bg=BG_WELL, fg=TXT_MUTED, font=FONT_XS, anchor="w").pack(fill="x")
 
-    # Atalho de click-through com captura interativa
-    hk_hdr = tk.Frame(left_col, bg=BG_SHELL)
-    hk_hdr.pack(fill="x", pady=(0, 2))
-    tk.Label(hk_hdr, text="Atalho de click-through", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
-    hk_feedback_lbl = tk.Label(hk_hdr, text="", bg=BG_SHELL, fg=GREEN_TXT, font=FONT_SM, anchor="e")
-    hk_feedback_lbl.pack(side="right")
-    tk.Label(
-        left_col,
-        text="Trava o painel para clicar através dele no jogo.",
-        bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="w",
-    ).pack(fill="x", pady=(0, 4))
-
-    hk_row = tk.Frame(left_col, bg=BG_SHELL)
-    hk_row.pack(fill="x", pady=(0, 10))
-
-    capture_state = {"target": None}  # None | "clickthrough" | "dashboard"
-
-    def _stop_capture():
-        capture_state["target"] = None
-        try:
-            tw.unbind("<KeyPress>")
-        except Exception:
-            pass
-        hk_cap_btn.set_text("Capturar", fg=TXT_PRI, outline=BORDER_INPUT)
-        dash_hk_cap_btn.set_text("Capturar", fg=TXT_PRI, outline=BORDER_INPUT)
-
-    def _save_hotkey_manual():
-        if capture_state["target"] == "clickthrough":
-            _stop_capture()
-        app._update_custom_hotkey()
-        hk_feedback_lbl.config(text="Atalho salvo", fg=GREEN_TXT)
-        tw.after(1800, lambda: tw.winfo_exists() and hk_feedback_lbl.config(text=""))
-
-    hk_input = RoundedInput(
-        hk_row, app.hotkey_var, width=col_w - 94, height=30,
-        placeholder="Ex.: ctrl+f12", fg=GOLD, font=FONT_BODY_SB, on_return=_save_hotkey_manual
-    )
-    hk_input.pack(side="left")
-
-    def _on_capture_key(ev):
-        target = capture_state["target"]
-        if not target:
-            return
-        fb_lbl = hk_feedback_lbl if target == "clickthrough" else dash_hk_feedback_lbl
-        if getattr(ev, "keysym", "") == "Escape":
-            _stop_capture()
-            fb_lbl.config(text="Captura cancelada", fg=TXT_MUTED)
-            tw.after(1400, lambda: tw.winfo_exists() and fb_lbl.config(text=""))
-            return "break"
-        combo = _format_tk_key_event(ev)
-        if not combo:
-            return "break"
-        _stop_capture()
-        if target == "clickthrough":
-            app.hotkey_var.set(combo)
-            app._update_custom_hotkey()
+    def _on_reset_mono_scales():
+        fn = getattr(app, "_reset_mono_scales", None)
+        if callable(fn):
+            fn()
         else:
-            app.dashboard_hotkey_var.set(combo)
-            app._update_dashboard_hotkey()
-        fb_lbl.config(text=f"Salvo: {combo}", fg=GREEN_TXT)
-        tw.after(2000, lambda: tw.winfo_exists() and fb_lbl.config(text=""))
-        return "break"
+            mono_header_scale_var.set(100)
+            mono_cards_scale_var.set(100)
+            rail_scale_var.set(100)
+        _update_mono_char_ui()
 
-    def _toggle_capture(target="clickthrough"):
-        if capture_state["target"] == target:
-            _stop_capture()
-            return
-        if capture_state["target"] is not None:
-            _stop_capture()
-        capture_state["target"] = target
-        btn = hk_cap_btn if target == "clickthrough" else dash_hk_cap_btn
-        fb_lbl = hk_feedback_lbl if target == "clickthrough" else dash_hk_feedback_lbl
-        btn.set_text("Pressione...", fg=GOLD, outline=GOLD)
-        fb_lbl.config(text="Aperte a combinação (Esc cancela)", fg=GOLD)
-        tw.focus_force()
-        tw.bind("<KeyPress>", _on_capture_key)
-
-    hk_cap_btn = RoundedButton(
-        hk_row, text="Capturar", command=lambda: _toggle_capture("clickthrough"),
-        width=86, height=30, radius=8,
-        bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
-        fg=TXT_PRI, outline=BORDER_INPUT, hover_outline=GOLD
-    )
-    hk_cap_btn.pack(side="left", padx=(8, 0))
-
-    # Atalho da Dashboard com captura interativa
-    dash_hk_hdr = tk.Frame(left_col, bg=BG_SHELL)
-    dash_hk_hdr.pack(fill="x", pady=(0, 4))
-    tk.Label(dash_hk_hdr, text="Atalho da Dashboard", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
-    dash_hk_feedback_lbl = tk.Label(dash_hk_hdr, text="", bg=BG_SHELL, fg=GREEN_TXT, font=FONT_SM, anchor="e")
-    dash_hk_feedback_lbl.pack(side="right")
-
-    dash_hk_row = tk.Frame(left_col, bg=BG_SHELL)
-    dash_hk_row.pack(fill="x", pady=(0, 10))
-
-    if not hasattr(app, "dashboard_hotkey_var"):
-        app.dashboard_hotkey_var = tk.StringVar(value="ctrl+f11")
-
-    def _save_dash_hotkey_manual():
-        if capture_state["target"] == "dashboard":
-            _stop_capture()
-        if hasattr(app, "_update_dashboard_hotkey"):
-            app._update_dashboard_hotkey()
-        dash_hk_feedback_lbl.config(text="Atalho salvo", fg=GREEN_TXT)
-        tw.after(1800, lambda: tw.winfo_exists() and dash_hk_feedback_lbl.config(text=""))
-
-    dash_hk_input = RoundedInput(
-        dash_hk_row, app.dashboard_hotkey_var, width=col_w - 94, height=30,
-        placeholder="Ex.: ctrl+f11", fg=GOLD, font=FONT_BODY_SB, on_return=_save_dash_hotkey_manual
-    )
-    dash_hk_input.pack(side="left")
-
-    dash_hk_cap_btn = RoundedButton(
-        dash_hk_row, text="Capturar", command=lambda: _toggle_capture("dashboard"),
-        width=86, height=30, radius=8,
-        bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
-        fg=TXT_PRI, outline=BORDER_INPUT, hover_outline=GOLD
-    )
-    dash_hk_cap_btn.pack(side="left", padx=(8, 0))
-
-    # Pasta do log
-    log_hdr = tk.Frame(left_col, bg=BG_SHELL)
-    log_hdr.pack(fill="x", pady=(0, 5))
-    tk.Label(log_hdr, text="Pasta do log (wakfu.log)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
-    log_status_lbl = tk.Label(log_hdr, text="", bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="e")
-    log_status_lbl.pack(side="right")
-
-    log_row = tk.Frame(left_col, bg=BG_SHELL)
-    log_row.pack(fill="x")
-
-    _last_committed_log = {"val": str(app.log_path_var.get() or "").strip()}
-
-    def _check_log_exists(raw_path: str) -> bool:
-        p = str(raw_path or "").strip().strip('"').strip("'").strip()
-        if not p:
-            return False
-        p = os.path.normpath(os.path.expandvars(p))
-        if os.path.isfile(p):
-            return True
-        if os.path.isdir(p):
-            if os.path.isfile(os.path.join(p, "wakfu.log")):
-                return True
-            if os.path.isfile(os.path.join(p, "logs", "wakfu.log")):
-                return True
-        return False
-
-    def _refresh_log_status():
-        cur_p = str(app.log_path_var.get() or "").strip()
-        if _check_log_exists(cur_p):
-            log_status_lbl.config(text="✓ wakfu.log encontrado", fg=GREEN_TXT)
-        else:
-            log_status_lbl.config(text="✗ wakfu.log não encontrado", fg=CORAL)
-
-    def _commit_log_path(force_reparse: bool = False):
-        cleaned = str(app.log_path_var.get() or "").strip().strip('"').strip("'").strip()
-        if cleaned != app.log_path_var.get():
-            app.log_path_var.set(cleaned)
-        changed = (cleaned != _last_committed_log["val"])
-        if changed or force_reparse:
-            _last_committed_log["val"] = cleaned
-            app._save_config()
-            if hasattr(app, "tailer") and app.tailer is not None:
-                app.tailer.request_reparse()
-        _refresh_log_status()
-
-    _log_commit_cb["fn"] = _commit_log_path
-
-    log_input = RoundedInput(
-        log_row, app.log_path_var, width=col_w - 44, height=30,
-        placeholder="Caminho da pasta gamesLogs\\wakfu...", fg=TXT_SEC, font=FONT_SM,
-        on_return=lambda: _commit_log_path(force_reparse=True)
-    )
-    log_input.pack(side="left")
-    log_input.entry.bind("<FocusOut>", lambda _e: _commit_log_path(force_reparse=False), add="+")
-
-    def _choose_log_dir():
-        app._choose_path(tw)
-        _last_committed_log["val"] = str(app.log_path_var.get() or "").strip()
-        _refresh_log_status()
-
+    reset_row = tk.Frame(mono_sliders_frame, bg=BG_SHELL)
+    reset_row.pack(fill="x", pady=(10, 0))
     RoundedButton(
-        log_row, text="...", command=_choose_log_dir,
-        width=36, height=30, radius=8,
+        reset_row, text="Restaurar 100%", command=_on_reset_mono_scales,
+        width=126, height=30, radius=8,
         bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
-        fg=GOLD, outline=BORDER_INPUT, hover_outline=GOLD
-    ).pack(side="left", padx=(8, 0))
-    _refresh_log_status()
+        fg=TXT_PRI, outline=BORDER_INPUT, hover_outline=GOLD
+    ).pack(side="right")
 
-    # ==================== COLUNA DIREITA — SEÇÃO 3: COMPANHEIROS (IA) ====================
-    tk.Label(right_col, text="Companheiros (IA)", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x")
+    # ==================== ABA 3: COMPANHEIROS (IA) ====================
+    tab_cp = tab_frames["companheiros"]
+    tk.Label(tab_cp, text="Companheiros (IA)", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x")
     tk.Label(
-        right_col, text="Heróis da conta são detectados automaticamente pelo jogo.",
+        tab_cp, text="Heróis da conta são detectados automaticamente pelo jogo. Adicione companheiros IA aqui.",
         bg=BG_SHELL, fg=TXT_SEC, font=FONT_SM, anchor="w"
-    ).pack(fill="x", pady=(1, 10))
+    ).pack(fill="x", pady=(1, 12))
 
-    comp_add_row = tk.Frame(right_col, bg=BG_SHELL)
-    comp_add_row.pack(fill="x", pady=(0, 8))
+    comp_add_row = tk.Frame(tab_cp, bg=BG_SHELL)
+    comp_add_row.pack(fill="x", pady=(0, 10))
     new_char_var = tk.StringVar()
 
     def _add_companion():
@@ -1719,7 +2062,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         refresh_hero_list()
 
     RoundedInput(
-        comp_add_row, new_char_var, width=col_w - 92, height=32,
+        comp_add_row, new_char_var, width=content_w - 92, height=32,
         placeholder="Nome do companheiro...", on_return=_add_companion
     ).pack(side="left")
 
@@ -1729,8 +2072,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         bg_parent=BG_SHELL, fill=GREEN, hover_fill=GREEN_HOVER
     ).pack(side="left", padx=(8, 0))
 
-    comp_list_h = max(142, win_h - HEADER_H - FOOTER_H - 382)
-    comp_list = CleanScrollList(right_col, width=col_w, height=comp_list_h)
+    comp_list = CleanScrollList(tab_cp, width=content_w, height=min(230, max(160, content_h - 120)))
     comp_list.pack(anchor="w")
 
     def _toggle_companion(n: str, checked: bool):
@@ -1763,31 +2105,282 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
                 on_remove=_remove_companion,
             )
 
-    # Divisória horizontal direita
-    tk.Frame(right_col, bg=DIVIDER, height=1).pack(fill="x", pady=(18, 16))
-
-    # ==================== COLUNA DIREITA — SEÇÃO 4: DASHBOARD E HISTÓRICO ====================
-    tk.Label(right_col, text="Dashboard e histórico", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x", pady=(0, 6))
+    # ==================== ABA 4: ATALHOS E LOG ====================
+    tab_sys = tab_frames["sistema"]
+    tk.Label(tab_sys, text="Atalhos e pasta do log", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x")
     tk.Label(
-        right_col,
-        text="Todos os combates são salvos automaticamente no histórico local (últimas 100 lutas + fixadas), com elementos em %, origem do dano, telemetria por turno, feitiços, alvos e filtros de monstros ignorados.",
-        bg=BG_SHELL, fg=TXT_SEC, font=FONT_SM, anchor="w", justify="left", wraplength=col_w - 6
-    ).pack(fill="x", pady=(0, 14))
+        tab_sys, text="Configure atalhos globais e o caminho onde o Wakfu grava o arquivo wakfu.log.",
+        bg=BG_SHELL, fg=TXT_SEC, font=FONT_SM, anchor="w"
+    ).pack(fill="x", pady=(1, 16))
+
+    hk_hdr = tk.Frame(tab_sys, bg=BG_SHELL)
+    hk_hdr.pack(fill="x", pady=(0, 2))
+    tk.Label(hk_hdr, text="Atalho de click-through", bg=BG_SHELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    hk_feedback_lbl = tk.Label(hk_hdr, text="", bg=BG_SHELL, fg=GREEN_TXT, font=FONT_SM, anchor="e")
+    hk_feedback_lbl.pack(side="right")
+    tk.Label(
+        tab_sys, text="Trava o painel para clicar através dele no jogo.",
+        bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="w"
+    ).pack(fill="x", pady=(0, 6))
+
+    hk_row = tk.Frame(tab_sys, bg=BG_SHELL)
+    hk_row.pack(fill="x", pady=(0, 14))
+
+    capture_state = {"target": None}
+
+    def _stop_capture():
+        capture_state["target"] = None
+        try:
+            tw.unbind("<KeyPress>")
+        except Exception:
+            pass
+        hk_cap_btn.set_text("Capturar", fg=TXT_PRI, outline=BORDER_INPUT)
+        dash_hk_cap_btn.set_text("Capturar", fg=TXT_PRI, outline=BORDER_INPUT)
+
+    def _save_hotkey_manual():
+        if capture_state["target"] == "clickthrough":
+            _stop_capture()
+        app._update_custom_hotkey()
+        hk_feedback_lbl.config(text="Atalho salvo", fg=GREEN_TXT)
+        tw.after(1800, lambda: tw.winfo_exists() and hk_feedback_lbl.config(text=""))
+
+    hk_input = RoundedInput(
+        hk_row, app.hotkey_var, width=content_w - 94, height=32,
+        placeholder="Ex.: ctrl+f12", fg=GOLD, font=FONT_BODY_SB, on_return=_save_hotkey_manual
+    )
+    hk_input.pack(side="left")
+
+    def _on_capture_key(ev):
+        target = capture_state["target"]
+        if not target:
+            return
+        fb_lbl = hk_feedback_lbl if target == "clickthrough" else dash_hk_feedback_lbl
+        if getattr(ev, "keysym", "") == "Escape":
+            _stop_capture()
+            fb_lbl.config(text="Captura cancelada", fg=TXT_MUTED)
+            tw.after(1400, lambda: tw.winfo_exists() and fb_lbl.config(text=""))
+            return "break"
+        combo = _format_tk_key_event(ev)
+        if not combo:
+            return "break"
+        _stop_capture()
+        if target == "clickthrough":
+            app.hotkey_var.set(combo)
+            app._update_custom_hotkey()
+        else:
+            app.dashboard_hotkey_var.set(combo)
+            if hasattr(app, "_update_dashboard_hotkey"):
+                app._update_dashboard_hotkey()
+            _refresh_dash_hk_hint()
+        fb_lbl.config(text=f"Salvo: {combo}", fg=GREEN_TXT)
+        tw.after(2000, lambda: tw.winfo_exists() and fb_lbl.config(text=""))
+        return "break"
+
+    def _toggle_capture(target="clickthrough"):
+        if capture_state["target"] == target:
+            _stop_capture()
+            return
+        if capture_state["target"] is not None:
+            _stop_capture()
+        capture_state["target"] = target
+        btn = hk_cap_btn if target == "clickthrough" else dash_hk_cap_btn
+        fb_lbl = hk_feedback_lbl if target == "clickthrough" else dash_hk_feedback_lbl
+        btn.set_text("Pressione...", fg=GOLD, outline=GOLD)
+        fb_lbl.config(text="Aperte a combinação (Esc cancela)", fg=GOLD)
+        tw.focus_force()
+        tw.bind("<KeyPress>", _on_capture_key)
+
+    hk_cap_btn = RoundedButton(
+        hk_row, text="Capturar", command=lambda: _toggle_capture("clickthrough"),
+        width=86, height=32, radius=8,
+        bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
+        fg=TXT_PRI, outline=BORDER_INPUT, hover_outline=GOLD
+    )
+    hk_cap_btn.pack(side="left", padx=(8, 0))
+
+    dash_hk_hdr = tk.Frame(tab_sys, bg=BG_SHELL)
+    dash_hk_hdr.pack(fill="x", pady=(0, 6))
+    tk.Label(dash_hk_hdr, text="Atalho da Dashboard", bg=BG_SHELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    dash_hk_feedback_lbl = tk.Label(dash_hk_hdr, text="", bg=BG_SHELL, fg=GREEN_TXT, font=FONT_SM, anchor="e")
+    dash_hk_feedback_lbl.pack(side="right")
+
+    dash_hk_row = tk.Frame(tab_sys, bg=BG_SHELL)
+    dash_hk_row.pack(fill="x", pady=(0, 16))
+
+    if not hasattr(app, "dashboard_hotkey_var"):
+        app.dashboard_hotkey_var = tk.StringVar(value="ctrl+f11")
+
+    def _save_dash_hotkey_manual():
+        if capture_state["target"] == "dashboard":
+            _stop_capture()
+        if hasattr(app, "_update_dashboard_hotkey"):
+            app._update_dashboard_hotkey()
+        _refresh_dash_hk_hint()
+        dash_hk_feedback_lbl.config(text="Atalho salvo", fg=GREEN_TXT)
+        tw.after(1800, lambda: tw.winfo_exists() and dash_hk_feedback_lbl.config(text=""))
+
+    dash_hk_input = RoundedInput(
+        dash_hk_row, app.dashboard_hotkey_var, width=content_w - 94, height=32,
+        placeholder="Ex.: ctrl+f11", fg=GOLD, font=FONT_BODY_SB, on_return=_save_dash_hotkey_manual
+    )
+    dash_hk_input.pack(side="left")
+
+    dash_hk_cap_btn = RoundedButton(
+        dash_hk_row, text="Capturar", command=lambda: _toggle_capture("dashboard"),
+        width=86, height=32, radius=8,
+        bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
+        fg=TXT_PRI, outline=BORDER_INPUT, hover_outline=GOLD
+    )
+    dash_hk_cap_btn.pack(side="left", padx=(8, 0))
+
+    tk.Frame(tab_sys, bg=DIVIDER, height=1).pack(fill="x", pady=(0, 16))
+
+    # Pasta do log com feedback ao vivo + ponto coral na barra lateral se ausente
+    log_hdr = tk.Frame(tab_sys, bg=BG_SHELL)
+    log_hdr.pack(fill="x", pady=(0, 6))
+    tk.Label(log_hdr, text="Pasta do log (wakfu.log)", bg=BG_SHELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    log_status_lbl = tk.Label(log_hdr, text="", bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="e")
+    log_status_lbl.pack(side="right")
+
+    log_row = tk.Frame(tab_sys, bg=BG_SHELL)
+    log_row.pack(fill="x")
+
+    _last_committed_log = {"val": str(app.log_path_var.get() or "").strip()}
+
+    def _check_log_exists(raw_path: str) -> bool:
+        p = str(raw_path or "").strip().strip('"').strip("'").strip()
+        if not p:
+            return False
+        p = os.path.normpath(os.path.expandvars(p))
+        if os.path.isfile(p):
+            return True
+        if os.path.isdir(p):
+            if os.path.isfile(os.path.join(p, "wakfu.log")):
+                return True
+            if os.path.isfile(os.path.join(p, "logs", "wakfu.log")):
+                return True
+        return False
+
+    def _refresh_log_status():
+        cur_p = str(app.log_path_var.get() or "").strip()
+        ok = _check_log_exists(cur_p)
+        if ok:
+            log_status_lbl.config(text="✓ wakfu.log encontrado", fg=GREEN_TXT)
+            nav_items["sistema"].set_dot(None)
+        else:
+            log_status_lbl.config(text="✗ wakfu.log não encontrado", fg=CORAL)
+            nav_items["sistema"].set_dot(CORAL)
+
+    def _commit_log_path(force_reparse: bool = False):
+        cleaned = str(app.log_path_var.get() or "").strip().strip('"').strip("'").strip()
+        if cleaned != app.log_path_var.get():
+            app.log_path_var.set(cleaned)
+        changed = (cleaned != _last_committed_log["val"])
+        if changed or force_reparse:
+            _last_committed_log["val"] = cleaned
+            app._save_config()
+            if hasattr(app, "tailer") and app.tailer is not None:
+                app.tailer.request_reparse()
+        _refresh_log_status()
+
+    _log_commit_cb["fn"] = _commit_log_path
+
+    log_input = RoundedInput(
+        log_row, app.log_path_var, width=content_w - 44, height=32,
+        placeholder="Caminho da pasta gamesLogs\\wakfu...", fg=TXT_SEC, font=FONT_SM,
+        on_return=lambda: _commit_log_path(force_reparse=True)
+    )
+    log_input.pack(side="left")
+    log_input.entry.bind("<FocusOut>", lambda _e: _commit_log_path(force_reparse=False), add="+")
+
+    def _choose_log_dir():
+        app._choose_path(tw)
+        _last_committed_log["val"] = str(app.log_path_var.get() or "").strip()
+        _refresh_log_status()
+
+    RoundedButton(
+        log_row, text="...", command=_choose_log_dir,
+        width=36, height=32, radius=8,
+        bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
+        fg=GOLD, outline=BORDER_INPUT, hover_outline=GOLD
+    ).pack(side="left", padx=(8, 0))
+
+    tk.Label(
+        tab_sys,
+        text="Detecta automaticamente Ankama Launcher (zaap / zaap2) e Steam. Requer jogo em PT-BR.",
+        bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="w"
+    ).pack(fill="x", pady=(6, 0))
+
+    # ==================== ABA 5: DASHBOARD (OPÇÃO 1 + ROUNDEDCARD 12PX + BOTÃO DOURADO METÁLICO) ====================
+    tab_db = tab_frames["dashboard"]
+    tk.Label(tab_db, text="Dashboard e atualizações", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x")
+    tk.Label(
+        tab_db, text="Analise o histórico completo de lutas ou verifique novas versões do aplicativo.",
+        bg=BG_SHELL, fg=TXT_SEC, font=FONT_SM, anchor="w"
+    ).pack(fill="x", pady=(2, 16))
+
+    # Card 1: Dashboard pós-combate (RoundedCard 12px 4x anti-aliased)
+    db_card_wrap = RoundedCard(tab_db, width=content_w, radius=12, fill=BG_WELL, outline=DIVIDER, bg_parent=BG_SHELL, padx=16, pady=16)
+    db_card_wrap.pack(fill="x", pady=(0, 14))
+    db_card = db_card_wrap.inner
+
+    db_icon_img = _render_platform_icon_tk("dashboard", size=38, bg_hex=BG_WELL)
+    tw._extra_imgs.append(db_icon_img)
+    tk.Label(db_card, image=db_icon_img, bg=BG_WELL, bd=0).pack(side="left", anchor="n", padx=(0, 12), pady=(2, 0))
+
+    db_txt = tk.Frame(db_card, bg=BG_WELL)
+    db_txt.pack(side="left", fill="both", expand=True, padx=(0, 12))
+    tk.Label(db_txt, text="Dashboard pós-combate", bg=BG_WELL, fg=TXT_PRI, font=FONT_NAV_SB, anchor="w").pack(fill="x")
+    dash_desc_lbl = tk.Label(
+        db_txt, text="", bg=BG_WELL, fg=TXT_MUTED, font=FONT_XS,
+        anchor="w", justify="left", wraplength=max(200, content_w - 205)
+    )
+    dash_desc_lbl.pack(fill="x", pady=(3, 0))
+
+    def _refresh_dash_hk_hint():
+        hk_s = str(app.dashboard_hotkey_var.get() or "ctrl+f11").strip()
+        dash_desc_lbl.config(
+            text=f"Até 100 lutas recentes + fixadas, elementos em %, turnos e feitiços. Atalho: {hk_s}."
+        )
+
+    _refresh_dash_hk_hint()
 
     def _open_dash_from_settings():
         fn = getattr(app, "_open_dashboard", None)
         if callable(fn):
             fn()
 
-    dash_actions_row = tk.Frame(right_col, bg=BG_SHELL)
-    dash_actions_row.pack(fill="x", anchor="w")
-
     RoundedButton(
-        dash_actions_row, text="Abrir Dashboard", command=_open_dash_from_settings,
-        width=168, height=34, radius=8,
-        bg_parent=BG_SHELL, fill="#242014", hover_fill="#332c19",
-        outline=GOLD, hover_outline=GOLD_LIGHT, fg=GOLD_LIGHT
-    ).pack(side="left")
+        db_card, text="Abrir ↗", command=_open_dash_from_settings,
+        width=82, height=34, radius=8,
+        bg_parent=BG_WELL, fill="#f0d574", grad_bottom="#d4af42",
+        hover_fill="#f7e28f", hover_grad_bottom="#e2be52",
+        fg="#141109", outline="", font=FONT_BODY_SB
+    ).pack(side="right", anchor="center")
+
+    # Card 2: Versão instalada e atualizações (RoundedCard 12px 4x anti-aliased)
+    upd_card_wrap = RoundedCard(tab_db, width=content_w, radius=12, fill=BG_WELL, outline=DIVIDER, bg_parent=BG_SHELL, padx=16, pady=16)
+    upd_card_wrap.pack(fill="x")
+    upd_card = upd_card_wrap.inner
+
+    upd_txt = tk.Frame(upd_card, bg=BG_WELL)
+    upd_txt.pack(side="left", fill="both", expand=True, padx=(0, 12))
+    upd_title_row = tk.Frame(upd_txt, bg=BG_WELL)
+    upd_title_row.pack(fill="x")
+    tk.Label(upd_title_row, text="Versão instalada · ", bg=BG_WELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    tk.Label(upd_title_row, text=f"v{app_version}", bg=BG_WELL, fg=GOLD, font=FONT_BODY_SB, anchor="w").pack(side="left")
+
+    init_avail = getattr(app, "update_available_version", None)
+    update_status_lbl = tk.Label(
+        upd_txt,
+        text=(f"Nova versão v{init_avail} disponível!" if init_avail else "✓ Você já está na versão mais recente."),
+        bg=BG_WELL,
+        fg=(GOLD_LIGHT if init_avail else GREEN_TXT),
+        font=FONT_XS, anchor="w"
+    )
+    update_status_lbl.pack(fill="x", pady=(3, 0))
+    if init_avail:
+        nav_items["dashboard"].set_dot(GREEN_HOVER)
 
     update_checking = {"busy": False}
 
@@ -1809,8 +2402,10 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
                 check_upd_btn.set_enabled(True)
                 if status == "available":
                     update_status_lbl.config(text=f"Nova versão v{str(ver).lstrip('vV')} disponível!", fg=GOLD_LIGHT)
+                    nav_items["dashboard"].set_dot(GREEN_HOVER)
                 elif status == "up_to_date":
-                    update_status_lbl.config(text=f"Você já está na versão mais recente (v{app_version}).", fg=GREEN_TXT)
+                    update_status_lbl.config(text=f"✓ Você já está na versão mais recente (v{app_version}).", fg=GREEN_TXT)
+                    nav_items["dashboard"].set_dot(None)
                 else:
                     update_status_lbl.config(text="Não foi possível verificar agora. Tente novamente.", fg=CORAL)
             except Exception:
@@ -1819,23 +2414,81 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         fn(on_result=_done)
 
     check_upd_btn = RoundedButton(
-        dash_actions_row, text="Verificar atualizações", command=_on_check_updates_click,
-        width=172, height=34, radius=8,
-        bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
+        upd_card, text="Verificar", command=_on_check_updates_click,
+        width=82, height=34, radius=8,
+        bg_parent=BG_WELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
         fg=TXT_PRI, outline=BORDER_INPUT, hover_outline=GOLD
     )
-    check_upd_btn.pack(side="left", padx=(10, 0))
+    check_upd_btn.pack(side="right", anchor="center")
 
-    update_status_lbl = tk.Label(
-        right_col, text="", bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="w"
-    )
-    update_status_lbl.pack(fill="x", pady=(8, 0))
+    # ==================== ABA 6: COLABORADORES (PILLOW 4X ANTI-ALIASED) ====================
+    tab_co = tab_frames["colaboradores"]
+    tk.Label(tab_co, text="Colaboradores", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x")
+    tk.Label(
+        tab_co,
+        text="Pessoas da comunidade que ajudaram com testes, ideias e divulgação do Wakfu Damage Meter. Clique no nome para abrir a página.",
+        bg=BG_SHELL, fg=TXT_SEC, font=FONT_SM, anchor="w", justify="left", wraplength=content_w - 4
+    ).pack(fill="x", pady=(2, 16))
 
-    # ==================== SINCRONIZAÇÃO DE MODO / HERÓIS / OPACIDADE ====================
+    def _open_url_safe(url: str):
+        try:
+            webbrowser.open(url, new=2)
+        except Exception:
+            pass
+
+    for col_info in COLLABORATORS:
+        card_h = 68
+        pw_pill = 62 if col_info["kind"] == "twitch" else 68
+
+        bg_norm = _render_rounded_rect_tk(content_w, card_h, 12, BG_WELL, BG_SHELL, DIVIDER)
+        bg_hov = _render_rounded_rect_tk(content_w, card_h, 12, "#151925", BG_SHELL, col_info["accent"])
+        ico_norm = _render_platform_icon_tk(col_info["kind"], size=40, bg_hex=BG_WELL)
+        ico_hov = _render_platform_icon_tk(col_info["kind"], size=40, bg_hex="#151925")
+        pill_norm = _render_rounded_rect_tk(pw_pill, 22, 11, col_info["pill_bg"], BG_WELL, col_info["pill_border"])
+        pill_hov = _render_rounded_rect_tk(pw_pill, 22, 11, col_info["pill_bg"], "#151925", col_info["pill_border"])
+        tw._extra_imgs.extend([bg_norm, bg_hov, ico_norm, ico_hov, pill_norm, pill_hov])
+
+        card_c = tk.Canvas(
+            tab_co, width=content_w, height=card_h, bg=BG_SHELL,
+            highlightthickness=0, bd=0, cursor="hand2"
+        )
+        card_c.pack(anchor="w", pady=(0, 10))
+
+        st_c = {"hover": False}
+
+        def _make_collab_draw(
+            cnv=card_c, info=col_info, st=st_c,
+            bn=bg_norm, bh=bg_hov, icn=ico_norm, ich=ico_hov, pn=pill_norm, ph=pill_hov, pw=pw_pill
+        ):
+            def _draw():
+                cnv.delete("all")
+                is_h = st["hover"]
+                cnv.create_image(0, 0, image=(bh if is_h else bn), anchor="nw")
+                cnv.create_image(36, card_h // 2, image=(ich if is_h else icn), anchor="center")
+                name_fg = GOLD if is_h else TXT_PRI
+                cnv.create_text(68, 25, text=info["name"], fill=name_fg, font=FONT_NAV_SB, anchor="w")
+                cnv.create_text(68, 44, text=info["subtitle"], fill=TXT_MUTED, font=FONT_XS, anchor="w")
+
+                px1 = content_w - 32
+                px0 = px1 - pw
+                py0 = (card_h - 22) // 2
+                cnv.create_image(px0, py0, image=(ph if is_h else pn), anchor="nw")
+                cnv.create_text((px0 + px1) / 2, card_h / 2, text=info["platform"], fill=info["pill_fg"], font=FONT_SM_SB, anchor="center")
+                cnv.create_text(content_w - 16, card_h / 2, text="↗", fill=(GOLD if is_h else TXT_MUTED), font=FONT_BODY_SB, anchor="center")
+
+            cnv.bind("<Enter>", lambda _e: (st.__setitem__("hover", True), _draw()))
+            cnv.bind("<Leave>", lambda _e: (st.__setitem__("hover", False), _draw()))
+            cnv.bind("<Button-1>", lambda _e, u=info["url"]: _open_url_safe(u))
+            _draw()
+
+        _make_collab_draw()
+
+    # ==================== SINCRONIZAÇÃO DE MODO / HERÓIS / ESCALAS ====================
     def _update_mono_char_ui():
         is_mono = (display_mode_var.get() == "monoconta" and app.mono_overlay is not None)
         is_auto = bool(mono_auto_var.get())
         mode_seg.sync()
+        _draw_mode_card()
         auto_switch.set_enabled(is_mono)
         auto_switch.sync()
         sk_only_switch.set_enabled(is_mono)
@@ -1875,11 +2528,14 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
                 classic_sliders_frame.pack_forget()
             if not mono_sliders_frame.winfo_ismapped():
                 mono_sliders_frame.pack(fill="both", expand=True)
-            mono_scale_var.set(int(getattr(app, "mono_scale_percent", 100)))
+            mono_header_scale_var.set(int(getattr(app, "mono_header_scale_percent", getattr(app, "mono_scale_percent", 100))))
+            mono_cards_scale_var.set(int(getattr(app, "mono_cards_scale_percent", getattr(app, "mono_scale_percent", 100))))
             rail_scale_var.set(int(getattr(app, "mono_party_rail_scale_percent", 100)))
-            mono_scale_val_lbl.config(text=f"{int(mono_scale_var.get())}%")
+            mono_hdr_scale_val_lbl.config(text=f"{int(mono_header_scale_var.get())}%")
+            mono_cards_scale_val_lbl.config(text=f"{int(mono_cards_scale_var.get())}%")
             rail_scale_val_lbl.config(text=f"{int(rail_scale_var.get())}%")
-            mono_scale_slider.sync()
+            mono_hdr_slider.sync()
+            mono_cards_slider.sync()
             rail_scale_slider.sync()
         else:
             app.opacity_var.set(app.classic_opacity_percent)
@@ -1916,9 +2572,11 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
             app._settings_sync_mono_heroes_fn = None
 
     tw.bind("<Destroy>", _on_settings_destroy)
-    tw.bind("<Escape>", lambda _e: None if capture_state["listening"] else _close_settings())
+    tw.bind("<Escape>", lambda _e: None if capture_state["target"] else _close_settings())
 
     # ==================== RENDER INICIAL E EXIBIÇÃO SEM BARRA DE TAREFAS ====================
+    _select_tab("exibicao")
+    _refresh_log_status()
     _update_mono_char_ui()
     refresh_comp_list()
 
