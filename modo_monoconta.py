@@ -183,7 +183,7 @@ def format_thousands_dot(val: int) -> str:
 
 
 def format_compact_damage(val: int) -> str:
-    """Formato fiel ao vídeo: 702K, 313K, 237K, 59K, 1.42M, 906."""
+    """Formato compacto de alta precisão: 702K, 313K, 11.8K, 10.8K, 3.1K, 1.42M, 906."""
     n = max(0, int(round(val)))
     if n >= 10_000_000:
         s = f"{n / 1_000_000:.1f}".rstrip("0").rstrip(".")
@@ -191,7 +191,7 @@ def format_compact_damage(val: int) -> str:
     if n >= 1_000_000:
         s = f"{n / 1_000_000:.2f}".rstrip("0").rstrip(".")
         return f"{s}M"
-    if n >= 10_000:
+    if n >= 100_000:
         return f"{int(round(n / 1_000))}K"
     if n >= 1_000:
         s = f"{n / 1_000:.1f}".rstrip("0").rstrip(".")
