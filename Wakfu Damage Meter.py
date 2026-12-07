@@ -55,7 +55,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.6.2"
+APP_VERSION = "2.0.7.0"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
@@ -2779,7 +2779,10 @@ class OverlayApp:
         self.mono_party_rail_y = None
         self.classic_scale_percent = 100
         self.mono_scale_percent = 100
+        self.mono_header_scale_percent = 100
+        self.mono_cards_scale_percent = 100
         self.mono_party_rail_scale_percent = 100
+        self.update_available_version = None
         self.mono_x = None
         self.mono_y = None
         self.mono_records = {}
@@ -2829,6 +2832,8 @@ class OverlayApp:
         self.opacity_var = tk.IntVar(value=10)
         self.classic_scale_var = tk.IntVar(value=100)
         self.mono_scale_var = tk.IntVar(value=100)
+        self.mono_header_scale_var = tk.IntVar(value=100)
+        self.mono_cards_scale_var = tk.IntVar(value=100)
         self.mono_party_rail_scale_var = tk.IntVar(value=100)
         self.hotkey_var = tk.StringVar(value="ctrl+f12")
         self.dashboard_hotkey_var = tk.StringVar(value="ctrl+f11")
@@ -2878,6 +2883,8 @@ class OverlayApp:
                 initial_party_rail_y=self.mono_party_rail_y,
                 initial_skills_only=self.mono_skills_only,
                 initial_scale_percent=self.mono_scale_percent,
+                initial_header_scale_percent=self.mono_header_scale_percent,
+                initial_cards_scale_percent=self.mono_cards_scale_percent,
                 initial_party_rail_scale_percent=self.mono_party_rail_scale_percent
             )
             self.mono_overlay.set_target_char(self.mono_target_char)
@@ -3095,11 +3102,37 @@ class OverlayApp:
     def _on_mono_scale_changed(self, value):
         pct = self._clamp_scale_percent(value)
         self.mono_scale_var.set(pct)
-        if pct == self.mono_scale_percent:
+        self.mono_header_scale_var.set(pct)
+        self.mono_cards_scale_var.set(pct)
+        if pct == self.mono_scale_percent and pct == self.mono_header_scale_percent and pct == self.mono_cards_scale_percent:
             return
         self.mono_scale_percent = pct
+        self.mono_header_scale_percent = pct
+        self.mono_cards_scale_percent = pct
         if self.mono_overlay is not None:
             self.mono_overlay.set_scale_percent(pct)
+        self._save_config()
+
+    def _on_mono_header_scale_changed(self, value):
+        pct = self._clamp_scale_percent(value)
+        self.mono_header_scale_var.set(pct)
+        self.mono_scale_var.set(pct)
+        if pct == self.mono_header_scale_percent:
+            return
+        self.mono_header_scale_percent = pct
+        self.mono_scale_percent = pct
+        if self.mono_overlay is not None:
+            self.mono_overlay.set_header_scale_percent(pct)
+        self._save_config()
+
+    def _on_mono_cards_scale_changed(self, value):
+        pct = self._clamp_scale_percent(value)
+        self.mono_cards_scale_var.set(pct)
+        if pct == self.mono_cards_scale_percent:
+            return
+        self.mono_cards_scale_percent = pct
+        if self.mono_overlay is not None:
+            self.mono_overlay.set_cards_scale_percent(pct)
         self._save_config()
 
     def _on_mono_party_rail_scale_changed(self, value):
@@ -3110,6 +3143,20 @@ class OverlayApp:
         self.mono_party_rail_scale_percent = pct
         if self.mono_overlay is not None:
             self.mono_overlay.set_party_rail_scale_percent(pct)
+        self._save_config()
+
+    def _reset_mono_scales(self):
+        self.mono_scale_percent = 100
+        self.mono_header_scale_percent = 100
+        self.mono_cards_scale_percent = 100
+        self.mono_party_rail_scale_percent = 100
+        self.mono_scale_var.set(100)
+        self.mono_header_scale_var.set(100)
+        self.mono_cards_scale_var.set(100)
+        self.mono_party_rail_scale_var.set(100)
+        if self.mono_overlay is not None:
+            self.mono_overlay.set_scale_percent(100)
+            self.mono_overlay.set_party_rail_scale_percent(100)
         self._save_config()
 
     def _on_mono_hero_chars_changed(self, hero_chars):
@@ -3347,6 +3394,7 @@ class OverlayApp:
         try:
             latest_version, download_url = self._fetch_latest_update_info()
             if latest_version and download_url and self._is_newer_version(latest_version, APP_VERSION):
+                self.update_available_version = str(latest_version).lstrip("vV")
                 self.root.after(2000, lambda: self._ask_update(latest_version, download_url))
         except Exception:
             pass
@@ -3357,6 +3405,7 @@ class OverlayApp:
             try:
                 latest_version, download_url = self._fetch_latest_update_info()
                 if latest_version and download_url and self._is_newer_version(latest_version, APP_VERSION):
+                    self.update_available_version = str(latest_version).lstrip("vV")
                     def _on_avail():
                         if callable(on_result):
                             try:
@@ -3366,6 +3415,7 @@ class OverlayApp:
                         self._ask_update(latest_version, download_url)
                     self.root.after(0, _on_avail)
                 else:
+                    self.update_available_version = None
                     if callable(on_result):
                         self.root.after(0, lambda: on_result("up_to_date", latest_version or APP_VERSION))
             except Exception:
@@ -3685,10 +3735,15 @@ del "%~f0" > NUL 2>&1
             self.classic_opacity_percent = max(10, min(100, int(data.get("opacity_percent", 10))))
             self.opacity_var.set(100 if self.display_mode == "monoconta" else self.classic_opacity_percent)
             self.classic_scale_percent = self._clamp_scale_percent(data.get("classic_scale_percent", 100))
-            self.mono_scale_percent = self._clamp_scale_percent(data.get("mono_scale_percent", 100))
+            legacy_mono_scale = self._clamp_scale_percent(data.get("mono_scale_percent", 100))
+            self.mono_header_scale_percent = self._clamp_scale_percent(data.get("mono_header_scale_percent", legacy_mono_scale))
+            self.mono_cards_scale_percent = self._clamp_scale_percent(data.get("mono_cards_scale_percent", legacy_mono_scale))
+            self.mono_scale_percent = self.mono_header_scale_percent
             self.mono_party_rail_scale_percent = self._clamp_scale_percent(data.get("mono_party_rail_scale_percent", 100))
             self.classic_scale_var.set(self.classic_scale_percent)
             self.mono_scale_var.set(self.mono_scale_percent)
+            self.mono_header_scale_var.set(self.mono_header_scale_percent)
+            self.mono_cards_scale_var.set(self.mono_cards_scale_percent)
             self.mono_party_rail_scale_var.set(self.mono_party_rail_scale_percent)
 
             if data.get("schema_version") == CONFIG_SCHEMA_VERSION:
@@ -3731,7 +3786,9 @@ del "%~f0" > NUL 2>&1
                 "mono_records": dict(sorted(self.mono_records.items())),
                 "opacity_percent": int(self.classic_opacity_percent),
                 "classic_scale_percent": int(self.classic_scale_percent),
-                "mono_scale_percent": int(self.mono_scale_percent),
+                "mono_scale_percent": int(self.mono_header_scale_percent),
+                "mono_header_scale_percent": int(self.mono_header_scale_percent),
+                "mono_cards_scale_percent": int(self.mono_cards_scale_percent),
                 "mono_party_rail_scale_percent": int(self.mono_party_rail_scale_percent),
                 "dashboard_ignore_training_dummy": bool(dash_prefs.get("ignore_training_dummy", False)),
                 "dashboard_ignored_monsters": list(dash_prefs.get("ignored_monsters") or []),
@@ -4494,7 +4551,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_6_2")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_7_0")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

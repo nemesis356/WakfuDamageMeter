@@ -1,6 +1,18 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.6.2`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.7.0`).
+
+## [2.0.7.0] - 2026-12-07
+
+### Adicionado
+* **Escalas independentes até `150%` no Modo Foco (`modo_monoconta.py` + `Wakfu Damage Meter.py` + `janela_configuracoes.py`):** separação em 3 escalas independentes (`75%–150%`, passo `5%`): **Topo (contador de dano)** (`mono_header_scale_percent`), **Cards de skills por turno** (`mono_cards_scale_percent`) e **Barra Lateral da equipe** (`mono_party_rail_scale_percent`), com ancoragem preservada à direita, altura dinâmica sem corte do 3º card, botão **Restaurar 100%** e migração transparente de `mono_scale_percent`.
+* **Nova janela de Configurações com barra lateral (`janela_configuracoes.py`):** redesign completo em `780×560 px` Obsidiana & Ouro com 6 abas (*Exibição*, *Aparência e Escalas*, *Companheiros* | *Atalhos e Log*, *Dashboard*, *Colaboradores*), cards `RoundedCard` 12px em Pillow 4× anti-aliased, ícones vetoriais 4× suaves na barra lateral, indicadores discretos de status (coral se `wakfu.log` ausente, verde se houver atualização disponível), card *Modo ativo* no rodapé da sidebar, aba *Dashboard* com botão dourado metálico sólido **`Abrir ↗`** e aba *Colaboradores* clicável (**DasNevesPT** na Twitch e **Raikyu** no YouTube).
+* **Menu suspenso de Colaboradores e apoio voluntário discreto na Dashboard (`dashboard_combates.py`):** adicionado dropdown **`Colaboradores ▾`** no topo da Dashboard (DasNevesPT e Raikyu) e links ultra-discretos de apoio voluntário opcional (**LivePix** e **Buy Me a Coffee**) no rodapé legal, em total conformidade com as diretrizes da Ankama.
+
+### Melhorado
+* **Otimização de renderização do Modo Foco em `150%` (`modo_monoconta.py`):** blur em meia resolução (`½×`) nas auras/sombras, template compartilhado de moldura dourada + LRU de PNG bruto em `SkillIconManager`, cache LRU (`OrderedDict`) de textos + sprite único cacheado para o `+delta` flutuante, gradientes em C sem loops Python, alocação condicional de `cards_layer`, cache do fundo da pílula fora de combate e debounce de `16ms` nos sliders (~`2.0 ms/frame` em `150%` com animações ativas, `0% CPU` em repouso).
+
+---
 
 ## [2.0.6.2] - 2026-12-07
 

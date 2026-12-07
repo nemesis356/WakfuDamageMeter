@@ -840,6 +840,8 @@ def test_dashboard_combates(wdm):
             assert "wdm-solid" in html and "Ignorar Rolha de Poço" in html and "swSelectMode" in html
             assert "Exportar JSON" not in html and "Importar JSON" not in html
             assert "btnBarOrigin" in html and "btnBarElements" in html and "smoothCurvePath" in html
+            assert "btnCollab" in html and "twitch.tv/dasnevespt" in html and "youtube.com/@Raikyuwakfu" in html
+            assert "livepix.gg/nemesisrafa" in html and "buymeacoffee.com/nemesisrafa" in html and "Apoio opcional:" in html
 
             # Classificação offline PT-BR de Chefe de Calabouço / Chefe Supremo (BUG-010: sem falsos positivos em compostos)
             assert hc.classify_boss_kind("Sor'Hon, Senhor da Chama") == "dungeon"
@@ -926,6 +928,73 @@ def test_log_detection(wdm):
     print("[PASS] 9. Auto-detecção e resolução de logs (zaap / zaap2 / logs\\logs / aspas) OK")
 
 
+def test_parte2_independent_scales_and_perf(wdm):
+    import time
+    import tkinter as tk
+    import modo_monoconta as mm
+    import janela_configuracoes as jc
+
+    # Verifica constantes de Colaboradores na nova janela de Configurações
+    collab_map = {c["name"]: c["url"] for c in jc.COLLABORATORS}
+    assert collab_map.get("DasNevesPT") == "https://www.twitch.tv/dasnevespt"
+    assert collab_map.get("Raikyu") == "https://www.youtube.com/@Raikyuwakfu"
+    assert jc.WIN_W == 780 and jc.WIN_H == 560
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError as exc:
+        print(f"[SKIP] 10. Ambiente sem display gráfico ({exc})")
+        return
+
+    try:
+        ov = mm.MonoAccountOverlay(
+            root=root,
+            base_dir=REPO_DIR,
+            initial_records={"HeroA": 120000},
+            initial_header_scale_percent=80,
+            initial_cards_scale_percent=150,
+            initial_party_rail_scale_percent=125,
+        )
+        assert ov.header_scale_percent == 80
+        assert ov.cards_scale_percent == 150
+        assert ov.party_rail_scale_percent == 125
+        assert ov.cards_scale > ov.header_scale
+        prog_w_80 = ov.prog_w
+        card_max_150 = ov.card_max_w
+
+        # Alterar escala do Topo para 150% NÃO deve alterar card_max_w dos Cards
+        ov.set_header_scale_percent(150)
+        assert ov.prog_w > prog_w_80
+        assert ov.card_max_w == card_max_150
+
+        # Render benchmark em 150% / 150% com combate ativo + contagem animada + delta flutuante
+        fs = wdm.FightState()
+        fs.process_line("INFO - CREATION DU COMBAT", suppress_callbacks=True)
+        fs.process_line("INFO [_FL_] fightId=777 HeroA breed : 4 [1234] isControlledByAI=false", suppress_callbacks=True)
+        fs.process_line("INFO [_FL_] fightId=777 Boss breed : 999 [2002] isControlledByAI=true", suppress_callbacks=True)
+        ov.set_target_char("HeroA")
+        for spell in ("Golpe Enérgico", "Emboscada", "Execução", "Traição", "Ataque Mortal"):
+            fs.process_line(f"[Registro de Lutas] HeroA lança {spell}.", suppress_callbacks=True)
+            fs.process_line("[Registro de Lutas] Boss: -18.500 PV (Ar)", suppress_callbacks=True)
+        ov.update_from_snapshot(fs.snapshot())
+
+        # Aquece 1 frame e mede média de 15 frames animados em 150%
+        ov.compose_frame()
+        t0 = time.perf_counter()
+        for _ in range(15):
+            ov._step_animations_dt(0.02)
+            fr = ov.compose_frame()
+            assert fr.mode == "RGBA" and fr.width >= ov.win_width
+        avg_ms = ((time.perf_counter() - t0) / 15.0) * 1000.0
+        assert avg_ms < 60.0, f"Render em 150% muito lento: {avg_ms:.2f}ms/frame"
+
+        ov.cleanup()
+        print(f"[PASS] 10. Parte 2 (escalas independentes até 150% + Colaboradores + perf {avg_ms:.1f}ms/frame) OK")
+    finally:
+        root.destroy()
+
+
 def main():
     test_syntax()
     test_assets_and_icons()
@@ -937,6 +1006,7 @@ def main():
     test_historico_combates(wdm)
     test_dashboard_combates(wdm)
     test_log_detection(wdm)
+    test_parte2_independent_scales_and_perf(wdm)
     print("\nALL SMOKE TESTS PASSED!")
 
 

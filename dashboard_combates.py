@@ -541,6 +541,85 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     background: var(--gold-soft);
     color: var(--gold-bright);
   }
+  .collab-wrap {
+    position: relative;
+  }
+  .collab-caret {
+    font-size: 10px;
+    color: var(--text-muted);
+    transition: transform 150ms ease-out;
+  }
+  .collab-wrap.open .collab-caret {
+    transform: rotate(180deg);
+    color: var(--gold);
+  }
+  .collab-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 248px;
+    background: var(--bg-panel);
+    border: 1px solid #2c3548;
+    border-radius: 12px;
+    padding: 6px;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+    z-index: 60;
+    display: none;
+  }
+  .collab-wrap.open .collab-menu {
+    display: block;
+  }
+  .collab-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 8px;
+    text-decoration: none;
+    color: var(--text-primary);
+    transition: background-color 140ms ease-out;
+  }
+  .collab-item:hover {
+    background: var(--bg-elevated);
+  }
+  .collab-item:hover .collab-name,
+  .collab-item:hover .collab-arrow {
+    color: var(--gold-bright);
+  }
+  .collab-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .collab-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .collab-badge.twitch { background: #9146ff; }
+  .collab-badge.youtube { background: #ff0033; }
+  .collab-name {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+    transition: color 140ms ease-out;
+  }
+  .collab-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.2;
+  }
+  .collab-arrow {
+    font-size: 12px;
+    color: var(--text-muted);
+    transition: color 140ms ease-out;
+  }
 
   /* ================= KPI STRIP (FAIXA TÁTICA UNIFICADA SEM CAIXAS) ================= */
   .kpi-grid {
@@ -1278,6 +1357,39 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     gap: 6px 16px;
     flex-shrink: 0;
   }
+  .support-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .support-label {
+    color: #596275;
+    font-size: 11px;
+    margin-right: 2px;
+  }
+  .support-sep {
+    color: #363f52;
+  }
+  .support-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #828ca0;
+    text-decoration: none;
+    padding: 2px 6px;
+    border-radius: 6px;
+    transition: color 140ms ease-out, background-color 140ms ease-out;
+  }
+  .support-link:hover {
+    background: rgba(255, 255, 255, 0.045);
+  }
+  .support-link.pix:hover {
+    color: #5bd4b5;
+  }
+  .support-link.bmc:hover {
+    color: var(--gold);
+  }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
@@ -1345,6 +1457,39 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <div class="fh-meta num" id="hdrMeta"></div>
         </div>
         <div class="fh-actions">
+          <div class="collab-wrap" id="collabWrap">
+            <button class="action-btn" id="btnCollab" type="button" aria-haspopup="true" aria-expanded="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#E4BA5E" stroke-width="2" aria-hidden="true"><path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z"/></svg>
+              <span>Colaboradores</span>
+              <span class="collab-caret">▾</span>
+            </button>
+            <div class="collab-menu" id="collabMenu" role="menu">
+              <a class="collab-item" href="https://www.twitch.tv/dasnevespt" target="_blank" rel="noopener noreferrer" role="menuitem">
+                <div class="collab-left">
+                  <div class="collab-badge twitch">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.2 2L2 5.8V20h5.2v2.8L10 20h4.1L21 13.1V2H4.2z" fill="#fff"/><path d="M19 12.2L15.8 15.4h-4.6l-2.8 2.8v-2.8H4.8V4h14.2v8.2z" fill="#9146ff"/><rect x="14.2" y="6.8" width="2" height="5.2" fill="#fff"/><rect x="9.8" y="6.8" width="2" height="5.2" fill="#fff"/></svg>
+                  </div>
+                  <div>
+                    <div class="collab-name">DasNevesPT</div>
+                    <div class="collab-sub">Twitch</div>
+                  </div>
+                </div>
+                <span class="collab-arrow">↗</span>
+              </a>
+              <a class="collab-item" href="https://www.youtube.com/@Raikyuwakfu" target="_blank" rel="noopener noreferrer" role="menuitem">
+                <div class="collab-left">
+                  <div class="collab-badge youtube">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 8.5L16.5 12 10 15.5V8.5z" fill="#fff"/></svg>
+                  </div>
+                  <div>
+                    <div class="collab-name">Raikyu</div>
+                    <div class="collab-sub">YouTube</div>
+                  </div>
+                </div>
+                <span class="collab-arrow">↗</span>
+              </a>
+            </div>
+          </div>
           <button class="action-btn" id="btnPin">Fixar combate</button>
           <button class="action-btn" id="btnRename">Renomear</button>
         </div>
@@ -1436,8 +1581,19 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
 
     <footer class="legal-footer">
-      <span>WAKFU é um MMORPG publicado pela Ankama. "Wakfu Damage Meter" é uma ferramenta não oficial e sem qualquer vínculo com a Ankama.</span>
-      <span>Ícones e marcas do jogo pertencem à Ankama Games.</span>
+      <span>WAKFU é um MMORPG publicado pela Ankama. "Wakfu Damage Meter" é uma ferramenta gratuita, não oficial e sem qualquer vínculo com a Ankama.</span>
+      <div class="support-links">
+        <span class="support-label">Apoio opcional:</span>
+        <a class="support-link pix" href="https://livepix.gg/nemesisrafa" target="_blank" rel="noopener noreferrer" title="Apoio voluntário via LivePix (100% opcional, sem benefícios pagos)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l4.2 4.2a2.5 2.5 0 0 1 0 3.5L12 15l-4.2-4.3a2.5 2.5 0 0 1 0-3.5L12 3z"/><path d="M12 21l4.2-4.2a2.5 2.5 0 0 0 0-3.5L12 9l-4.2 4.3a2.5 2.5 0 0 0 0 3.5L12 21z" opacity="0.6"/></svg>
+          <span>LivePix</span>
+        </a>
+        <span class="support-sep">·</span>
+        <a class="support-link bmc" href="https://buymeacoffee.com/nemesisrafa" target="_blank" rel="noopener noreferrer" title="Apoio voluntário via Buy Me a Coffee (100% opcional, sem benefícios pagos)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1.5a3.5 3.5 0 0 1 0 7H17"/><path d="M4 8h13v7a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z"/></svg>
+          <span>Buy Me a Coffee</span>
+        </a>
+      </div>
     </footer>
   </main>
 </div>
@@ -2515,6 +2671,27 @@ document.getElementById("btnBurst").onclick = () => { chartMode = "burst"; if (c
 document.getElementById("btnCumul").onclick = () => { chartMode = "cumul"; if (currentFight) renderChart(currentFight); };
 document.getElementById("btnTabSkills").onclick = () => { drillTab = "skills"; if (currentFight) renderDrilldown(currentFight); };
 document.getElementById("btnTabTargets").onclick = () => { drillTab = "targets"; if (currentFight) renderDrilldown(currentFight); };
+
+// Menu suspenso de Colaboradores
+(() => {
+  const wrap = document.getElementById("collabWrap");
+  const btn = document.getElementById("btnCollab");
+  if (!wrap || !btn) return;
+  const setOpen = (flag) => {
+    wrap.classList.toggle("open", flag);
+    btn.setAttribute("aria-expanded", flag ? "true" : "false");
+  };
+  btn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    setOpen(!wrap.classList.contains("open"));
+  });
+  document.addEventListener("click", (ev) => {
+    if (!wrap.contains(ev.target)) setOpen(false);
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") setOpen(false);
+  });
+})();
 
 // Heartbeat leve: encerra a janela imediatamente se o Wakfu Damage Meter for fechado
 setInterval(async () => {
