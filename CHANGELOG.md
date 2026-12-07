@@ -1,6 +1,18 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.5.4`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.6.0`).
+
+## [2.0.6.0] - 2026-12-07
+
+### Adicionado
+* **Modo "Só Skills" (ocultar topo de dano em combate) (`modo_monoconta.py` + `Wakfu Damage Meter.py` + `janela_configuracoes.py`):** nova opção persistida (`mono_skills_only`, desligada por padrão) acessível pelo menu de botão direito do Modo Foco (`▤ Modo Só Skills (sem topo)`) e como switch nas Configurações. Quando ativada, exibe apenas os cards de turno (`T1`/`T2`/`T3`) em combate (~32% menos pixels por frame), libera o arraste direto pelos cards e mostra a micro-barra de controles no hover sem deslocar os cards.
+
+### Melhorado
+* **Cabeçalho limpo no Modo Foco em combate (`modo_monoconta.py`):** removida a caixa escura `RECORDE A BATER` do topo (`396×406px` vs. `434px`), mantendo `[AUTO]` + nome do personagem flutuando limpos acima do total (`166.200`) com corredor vertical dedicado de `26px` para o delta flutuante (`+28.600`) subir sem encostar no cabeçalho; fonte do delta aumentada em `+1` (`self._s(11, 8)`) usando a mesma fonte `ui_bold` do número principal.
+* **Pílula compacta unificada fora de combate (`modo_monoconta.py`):** ao encerrar a luta (tanto no Modo Foco padrão quanto no Modo Só Skills), o painel encolhe para uma pílula 100% arredondada (`396×46px`, `45%` de opacidade em repouso e `95%` no hover) exibindo `[AUTO] · NOME · Recorde: 245K` com alça de arraste e cadeado de click-through.
+* **Cápsula de controles 100% arredondada com ícone vetorial do Dashboard (`modo_monoconta.py`):** substituído o texto `"Dashboard"` por um ícone vetorial 4× supersampled de barras crescentes douradas, harmonizado na mesma caixa óptica com a engrenagem (`⚙`) e o `✕` dentro de uma pílula simétrica Obsidiana & Ouro (`76×22px`).
+
+---
 
 ## [2.0.5.4] - 2026-12-06
 

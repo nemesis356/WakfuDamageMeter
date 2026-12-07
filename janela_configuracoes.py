@@ -62,7 +62,7 @@ FONT_SM = ("Segoe UI", 8)
 FONT_SM_SB = ("Segoe UI", 8, "bold")
 
 WIN_W = 884
-WIN_H = 760
+WIN_H = 796
 HEADER_H = 54
 FOOTER_H = 34
 CORNER_RADIUS = 20
@@ -980,6 +980,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     display_mode_var = tk.StringVar(value=app.display_mode)
     mono_char_var = tk.StringVar(value=app.mono_target_char)
     mono_auto_var = tk.BooleanVar(value=bool(app.mono_auto_switch))
+    mono_skills_only_var = tk.BooleanVar(value=bool(getattr(app, "mono_skills_only", False)))
     app._settings_mono_char_var = mono_char_var
 
     # ==================== GEOMETRIA DAS 2 COLUNAS ====================
@@ -1379,6 +1380,32 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         )
         add_chip.pack(side="left")
 
+    # Modo Só Skills (oculta contador de dano do topo em combate)
+    sk_only_hdr = tk.Frame(left_col, bg=BG_SHELL)
+    sk_only_hdr.pack(fill="x", pady=(6, 0))
+
+    sk_only_txt = tk.Frame(sk_only_hdr, bg=BG_SHELL)
+    sk_only_txt.pack(side="left", fill="x", expand=True)
+    sk_only_title_lbl = tk.Label(
+        sk_only_txt, text="Modo Só Skills (ocultar topo)",
+        bg=BG_SHELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w"
+    )
+    sk_only_title_lbl.pack(fill="x")
+    sk_only_desc_lbl = tk.Label(
+        sk_only_txt, text="Exibe apenas os cards de turno em combate.",
+        bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="w"
+    )
+    sk_only_desc_lbl.pack(fill="x")
+
+    def _on_mono_skills_only_toggle():
+        cb = getattr(app, "_on_mono_skills_only_changed", None)
+        if cb:
+            cb(bool(mono_skills_only_var.get()))
+        _update_mono_char_ui()
+
+    sk_only_switch = ToggleSwitch(sk_only_hdr, mono_skills_only_var, command=_on_mono_skills_only_toggle)
+    sk_only_switch.pack(side="right", pady=2)
+
     # Divisória horizontal esquerda
     tk.Frame(left_col, bg=DIVIDER, height=1).pack(fill="x", pady=(8, 12))
 
@@ -1755,6 +1782,8 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         mode_seg.sync()
         auto_switch.set_enabled(is_mono)
         auto_switch.sync()
+        sk_only_switch.set_enabled(is_mono)
+        sk_only_switch.sync()
 
         if is_mono:
             mode_desc_lbl.config(text="Exibe ícones por turno, recorde pessoal e opacidade automática em luta.")
@@ -1763,10 +1792,19 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
                 fg=TXT_PRI
             )
             auto_title_lbl.config(fg=TXT_PRI)
+            sk_only_title_lbl.config(fg=TXT_PRI)
+            sk_only_desc_lbl.config(
+                text="Ativo · exibe só os cards de turno (arraste pelos cards)."
+                if bool(mono_skills_only_var.get())
+                else "Exibe apenas os cards de turno em combate.",
+                fg=GREEN_TXT if bool(mono_skills_only_var.get()) else TXT_MUTED,
+            )
         else:
             mode_desc_lbl.config(text="Mostra até 6 aliados em barras de equipe, MVP e aba Detalhes.")
             mono_char_lbl.config(text="Personagem monitorado (exclusivo do Modo Foco)", fg=TXT_DISABLED)
             auto_title_lbl.config(fg=TXT_DISABLED)
+            sk_only_title_lbl.config(fg=TXT_DISABLED)
+            sk_only_desc_lbl.config(text="Disponível no Modo Foco", fg=TXT_DISABLED)
 
         mono_input.set_enabled(is_mono)
         mono_pick_btn.set_enabled(is_mono)
@@ -1807,6 +1845,9 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     def _sync_settings_mono_heroes_external():
         if bool(mono_auto_var.get()) != bool(app.mono_auto_switch):
             mono_auto_var.set(bool(app.mono_auto_switch))
+        cur_sk = bool(getattr(app, "mono_skills_only", False))
+        if bool(mono_skills_only_var.get()) != cur_sk:
+            mono_skills_only_var.set(cur_sk)
         _update_mono_char_ui()
 
     app._settings_sync_mode_fn = _sync_settings_mode_external
