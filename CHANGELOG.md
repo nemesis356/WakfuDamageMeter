@@ -1,6 +1,13 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.5.3`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.5.4`).
+
+## [2.0.5.4] - 2026-12-06
+
+### Melhorado
+* **Precisão visual nos danos compactos das magias (`modo_monoconta.py`):** `format_compact_damage` agora exibe 1 casa decimal para valores entre `10K` e `99.9K` (ex.: `11.8K` e `10.8K` em vez de arredondar para `12K` e `11K`), aproximando a soma visual das magias do total exato do turno.
+
+---
 
 ## [2.0.5.3] - 2026-12-06
 
