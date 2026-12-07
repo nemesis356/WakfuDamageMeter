@@ -137,6 +137,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
   * **Modo Foco (`modo_monoconta.py` + `janela_configuracoes.py`):** cabeçalho limpo sem a caixa escura `RECORDE A BATER` (`396×406px` em 1080p, corredor de `26px` para o delta `+28.600` em `ui_bold` tamanho `+1`); pílula compacta unificada fora de combate (`396×46px` em `45%` de opacidade exibindo `[AUTO] · NOME · Recorde: 245K`, subindo para `95%` no hover); novo toggle opcional **Modo Só Skills (sem topo)** no botão direito e nas Configurações (`396×294px`, arraste direto pelos cards); e cápsula de controles 100% arredondada (`76×22px`) com ícone vetorial 4× de barras crescentes douradas para a Dashboard + engrenagem + `✕`.
 * **Diretrizes da Ankama (`.agents/rules/ankama-guidelines.md`):** 100% conformes e obrigatórias antes de qualquer nova funcionalidade ou release.
 * **Push no Windows:** `git push` via PowerShell falha com `schannel: SEC_E_UNTRUSTED_ROOT` (nunca desativar SSL) — sempre orientar o usuário a fazer o push pelo **GitHub Desktop**.
+* **Regra de Passagem de Bastão (50 requisições):** Ao atingir **50 requisições** na conversa, preparar proativamente o terreno para continuar em um próximo chat (`contexto_do_projeto.md` atualizado, estado do Git limpo e resumo/prompt de retomada).
 
 ### Pendências Futuras
 * Quando o usuário fornecer o ícone oficial do jogo de **Arquimonstro**, salvar como `icones_magias/ui_boss_archmonster.png` e adicionar o catálogo PT-BR em `historico_combates.py` (`classify_boss_kind` e `/assets/boss/archmonster` já estão preparados).
