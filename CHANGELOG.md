@@ -1,6 +1,21 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.5.2`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.5.3`).
+
+## [2.0.5.3] - 2026-12-06
+
+### Corrigido
+* **Fundo dos cards de turno no Modo Foco (`modo_monoconta.py`):** corrigido o bug de composição (`paste` com máscara) que apagava o fundo escuro dos cards `T1`/`T2`/`T3`, restaurando o fundo Obsidiana sólido para contraste real dos números em 100%.
+
+### Melhorado
+* **Legibilidade e brilho dourado no Modo Foco sem alterar proporções ou fontes (`modo_monoconta.py`):**
+  * Dano total em destaque (`166.200`) formatado com separação por ponto a cada 3 dígitos, brilho dourado luminoso, leve sheen metálico e sombra projetada destacada; dano total de cada turno (`95.804 dano`) em negrito reforçado (`Segoe UI Black` com fallback `Bold`), limpo (sem brilho) e separado por ponto;
+  * Bordas das magias com brilho dourado luminoso reforçado (+30%, dupla camada de aura + reflexo fino no topo) e números de dano abaixo delas com brilho dourado moderado mantendo máxima nitidez sem desfoque;
+  * Contorno escuro fino (`1px`) nos textos flutuantes (cabeçalho e barra lateral de equipe), linha `1 alvo : ...` em semibold branco-prata de alto contraste (`(236, 240, 248)`) com separador por ponto e cores mais claras no nome do personagem e rodapé;
+  * Tags de turno (`T1`/`T2`/`T3`) mais compactas (`18×13`, expandindo para `22×13` em `T10+`), mantendo exatamente a mesma estrutura (`396×434px`) e as mesmas fontes originais;
+  * Animações fluidas a cada spell usada (50 FPS sob demanda, 0% CPU em repouso): pulso elástico de escala no total principal (`166.200`), delta flutuante separado por ponto (`+28.600`) com pop, contagem animada individual por magia com pulso no ícone/dano que acabou de bater e pulso curto sincronizado no total do turno + contagem suave em `1 alvo`.
+
+---
 
 ## [2.0.5.2] - 2026-12-06
 
