@@ -60,7 +60,108 @@ CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
 
-DEFAULT_LOG_PATH = os.path.expandvars(r"%APPDATA%\zaap\gamesLogs\wakfu\logs")
+def _get_steam_library_roots():
+    roots = []
+    seen = set()
+
+    def _add_root(p):
+        if not p:
+            return
+        norm = os.path.normpath(os.path.expandvars(p))
+        key = norm.lower()
+        if key not in seen and os.path.isdir(norm):
+            seen.add(key)
+            roots.append(norm)
+
+    try:
+        import winreg
+        for hive, subkey, val_name in (
+            (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+        ):
+            try:
+                with winreg.OpenKey(hive, subkey) as k:
+                    val, _ = winreg.QueryValueEx(k, val_name)
+                    _add_root(str(val))
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+    for fallback in (r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"):
+        _add_root(fallback)
+
+    # Descobre bibliotecas extras em libraryfolders.vdf (ex.: D:\SteamLibrary)
+    extra_libs = []
+    for root in list(roots):
+        vdf_path = os.path.join(root, "steamapps", "libraryfolders.vdf")
+        if os.path.isfile(vdf_path):
+            try:
+                with open(vdf_path, "r", encoding="utf-8", errors="ignore") as vf:
+                    content = vf.read()
+                for m in re.finditer(r'"path"\s+"([^"]+)"', content):
+                    lib_path = m.group(1).replace("\\\\", "\\")
+                    extra_libs.append(lib_path)
+            except OSError:
+                pass
+    for lib in extra_libs:
+        _add_root(lib)
+
+    return roots
+
+
+def detect_default_log_path(extra_candidates=None):
+    """Detecta automaticamente a pasta de logs do Wakfu (Ankama Launcher ou Steam)."""
+    zaap_default = os.path.expandvars(r"%APPDATA%\zaap\gamesLogs\wakfu\logs")
+    candidates = []
+    seen = set()
+
+    def _add_cand(p):
+        if not p:
+            return
+        norm = os.path.normpath(os.path.expandvars(p))
+        key = norm.lower()
+        if key not in seen:
+            seen.add(key)
+            candidates.append(norm)
+
+    if extra_candidates is not None:
+        for p in extra_candidates:
+            _add_cand(p)
+    else:
+        _add_cand(zaap_default)
+        _add_cand(r"%LOCALAPPDATA%\Ankama\Wakfu\game\logs")
+        for steam_root in _get_steam_library_roots():
+            _add_cand(os.path.join(steam_root, "steamapps", "common", "Wakfu", "game", "logs"))
+            _add_cand(os.path.join(steam_root, "steamapps", "common", "Wakfu", "logs"))
+
+    best_dir = None
+    best_mtime = -1.0
+    first_existing_dir = None
+    for cand in candidates:
+        if not os.path.isdir(cand):
+            continue
+        if first_existing_dir is None:
+            first_existing_dir = cand
+        main_log = os.path.join(cand, "wakfu.log")
+        if os.path.isfile(main_log):
+            try:
+                mt = os.path.getmtime(main_log)
+            except OSError:
+                mt = 0.0
+            if mt > best_mtime:
+                best_mtime = mt
+                best_dir = cand
+
+    if best_dir:
+        return best_dir
+    if first_existing_dir:
+        return first_existing_dir
+    return zaap_default
+
+
+DEFAULT_LOG_PATH = detect_default_log_path()
 POLL_INTERVAL_SECONDS = 0.25
 CONFIG_FILENAME = "wakfu_damage_meter_config.json"
 
@@ -3499,7 +3600,10 @@ del "%~f0" > NUL 2>&1
                     str(k): int(v) for k, v in raw_recs.items()
                     if isinstance(v, (int, float)) and int(v) > 0
                 }
-            if "log_path" in data: self.log_path_var.set(data["log_path"])
+            if "log_path" in data:
+                saved_log_path = str(data["log_path"] or "").strip()
+                if saved_log_path and (os.path.exists(saved_log_path) or not os.path.exists(DEFAULT_LOG_PATH)):
+                    self.log_path_var.set(saved_log_path)
             if "hotkey" in data: self.hotkey_var.set(data["hotkey"])
             if "dashboard_hotkey" in data: self.dashboard_hotkey_var.set(data["dashboard_hotkey"])
             self.classic_opacity_percent = max(10, min(100, int(data.get("opacity_percent", 10))))
