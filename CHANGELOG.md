@@ -1,6 +1,16 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.6.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.6.1`).
+
+## [2.0.6.1] - 2026-12-07
+
+### Adicionado
+* **Auto-detecção de `wakfu.log` para Steam e Ankama Launcher (`Wakfu Damage Meter.py`):** adicionado `detect_default_log_path()` com descoberta automática de bibliotecas Steam via Registro do Windows e `libraryfolders.vdf` (incluindo discos secundários), selecionando automaticamente o `wakfu.log` mais recentemente modificado entre Ankama Launcher e Steam, além de auto-recuperação no carregamento de config caso o caminho antigo não exista mais.
+
+### Corrigido
+* **Altura da janela de Configurações (`janela_configuracoes.py`):** aumentada `WIN_H` de `796` para `848` (`+52px`) para eliminar o corte vertical de `39px` na coluna esquerda, exibindo integralmente o campo de caminho do arquivo de log.
+
+---
 
 ## [2.0.6.0] - 2026-12-07
 
