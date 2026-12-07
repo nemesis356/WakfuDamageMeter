@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v2.0.0.7`)
+# Dossiê Técnico — Wakfu Damage Meter (`v2.0.5.4`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.0.7`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.5.4`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -39,8 +39,9 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Auto-Updater e orquestração do Modo Foco, Configurações e Dashboard `--dashboard`). `APP_VERSION = "2.0.0.6"`. |
-| `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager`, `_FontCache`, `VerticalPartyRailOverlay` (aba vertical flutuante de equipe com fundo 0%, entrada deslizante e troca simultânea de ranking) e `MonoAccountOverlay`. **Zero** lógica de leitura de log ou parsing. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Auto-Updater 100% silencioso sem janela de CMD e orquestração do Modo Foco, Configurações, Atualização e Dashboard `--dashboard`). `APP_VERSION = "2.0.5.4"`. |
+| `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager` (bordas com brilho dourado luminoso), `_FontCache` (`ui_black`/`ui_bold`/`ui_semi`/`ui_reg`), `VerticalPartyRailOverlay` (aba vertical flutuante de equipe com fundo 0%, contorno 1px nos textos) e `MonoAccountOverlay` (fundo Obsidiana real nos cards, total em destaque `166.200` com ponto + brilho dourado + sombra destacada, total do turno em `Segoe UI Black` limpo sem brilho, tags `T1`/`T2`/`T3` compactas `18×13`, `1 alvo` em semibold prata, danos das magias com 1 casa decimal entre `10K` e `99.9K` e animações de cast 50 FPS / 0% CPU em repouso). **Zero** lógica de leitura de log ou parsing. |
+| `janela_atualizacao.py` | Módulo isolado da janela de atualização automática 100% arredondada no estilo Obsidiana & Ouro (Pillow 4× anti-serrilhado, botões e pílulas arredondados com destaque luminoso, 5 estados: `available`, `downloading`, `extracting`, `applying`, `error`, e barras conectoras progressivas `Baixar ━━━ Extrair ━━━ Aplicar` em dourado → verde esmeralda). |
 | `janela_configuracoes.py` | Módulo isolado da janela de Configurações Minimalista Clean (`884×692`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, layout em 2 colunas sem caixas aninhadas, controle segmentado, switches em pílula, sliders dourados adaptativos `75%–150%` passo `5%`, chips de Heróis, listas recuadas com scrollbar discreta e captura interativa de atalho). |
 | `historico_combates.py` | Módulo SQLite nativo (`historico_combates.db`, modo WAL, 0 dependências externas) para histórico rico de combates da Etapa 1 do Dashboard (`v2.0.0.0`): salva apenas aliados + summons/clones sob o dono (até 100 lutas não fixadas + fixadas ilimitadas), calcula porcentagens inteiras por elemento por personagem somando 100% (`element_pcts` / `element_badges`), filtro de Rolha de Poço e monstros ignorados, exclusão em lote, busca, fixar, renomear e exportar/importar JSON. |
 | `dashboard_combates.py` | Módulo do Dashboard interativo pós-combate (`v2.0.0.0`), executado em processo isolado sob demanda (`--dashboard`) com servidor loopback local (`127.0.0.1:0`) e janela nativa em modo aplicativo (`--app=`) que libera 100% da RAM ao fechar. Estética Obsidian & Ouro com monograma `WDM` dourado sólido, switch `Ignorar Rolha de Poço`, modal `Monstros ignorados`, switch discreto de seleção/exclusão múltipla com confirmação, ranking com % por elemento e barras `Direto/Invocações/Indireto`, gráficos `Por turno / Acumulado` e inspeção de `Feitiços / Alvos` com ícones reais. |
@@ -121,16 +122,20 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 10. **Ícones quadrados (`□ □`) no hover do Monoconta:** Substituídos glifos `⚙` e `✕` por desenho vetorial 4× supersampled em `_get_hover_controls_pil()`, posicionado à esquerda do card `RECORDE A BATER` sem sobreposição.
 11. **Auto-Updater com prefixo `v`:** `_is_newer_version()` agora faz `.lstrip("vV")` antes de comparar semver.
 12. **Build (`forja.bat`):** Adicionada limpeza prévia de `dist\Wakfu Damage Meter` e `dist\Wakfu Damage Meter_*.zip` para não acumular versões antigas, além dos `--hidden-import` necessários para o PyInstaller empacotar o `modo_monoconta.py` e Pillow.
+13. **Atualizador 100% silencioso (`v2.0.5.2`):** NUNCA combinar `CREATE_NO_WINDOW` (`0x08000000`) com `DETACHED_PROCESS` (`0x00000008`) no Windows — são mutuamente exclusivos e fazem a janela do CMD aparecer. Usar apenas `CREATE_NO_WINDOW` + `STARTUPINFO(STARTF_USESHOWWINDOW, SW_HIDE)` + `DEVNULL`, e `ping 127.0.0.1 -n 3 > NUL` no lugar de `timeout` (que exige console anexado).
+14. **Bug de alpha-composite nos cards do Modo Foco (`v2.0.5.3`):** Em Pillow, `card_clipped.paste(left_strip, (0, 0), mask=card_mask)` sobrescrevia o fundo escuro inteiro do card com a transparência de `left_strip`. Corrigido recortando `left_strip` e `border_img` em imagens separadas e compondo com `Image.alpha_composite()`.
 
 ---
 
-## 5. Pendências Atuais e Exatamente Onde Paramamos
+## 5. Pendências Atuais e Exatamente Onde Paramos
 
-### Estado Atual
-* **Versão pronta para Release (`main` / tag `v2.0.0.1`):** `v2.0.0.1` — **Remoção total de Excel/`openpyxl`** (métricas exclusivamente na **Dashboard Interativa**) + **Motor calibrado (Guias 1.93 + Beléfone 1.94/1.94.1)**.
-  * **Motor + SQLite (`historico_combates.py`):** `FightState` enriquecido com Elementos por personagem (`element_pcts` / `element_badges` inteiros somando `100%`, incluindo `Lúmen` como `Luz`), Origem do Dano (`Direto`, `Invocações`, `Indireto`), Taxa de Crítico, Maior Impacto, Duração, PvM/PvP, catálogo offline PT-BR de Chefes de Calabouço e Chefes Supremos, e `BUG-001`..`BUG-011` 100% corrigidos e validados no Laboratório de Testes (`0` divergências Motor ↔ Dashboard).
-  * **Dashboard Visual (`dashboard_combates.py`):** processo isolado sob demanda (`0% RAM` quando fechada, fecha junto com o app principal, janela limpa intitulada `Dashboard` priorizando Chrome → Brave → Edge), redesign autoral Obsidiana & Ouro (topo tático unificado, listas limpas sem cards aninhados, elemento dominante destacado + seletor `Origem | Elementos`, gráfico de Evolução por turno em Telemetria de Área + Linha Dourada, ícones oficiais `ui_boss_dungeon.png` e `ui_boss_ultimate.png`, filtros *Ignorar Rolha de Poço* / *Monstros ignorados* e exclusão múltipla), acessível em 1 clique via **`Dashboard`** em amarelo brilhante no Modo Padrão, no hover do Modo Foco (`Dashboard | ⚙ | ✕`) e na Bandeja do Sistema.
-  * Validado com **`8/8`** testes em `tests/test_smoke.py` (incluindo auditoria AST nos 5 módulos Python, API HTTP loopback real do Dashboard e regressões `BUG-001`..`BUG-011`).
+### Estado Atual (`v2.0.5.4` — publicado em `main` e `develop`)
+* **Versão atual em produção (`main` / tag `v2.0.5.4`):**
+  * **Dashboard Pós-Combate (`dashboard_combates.py`):** gráfico *Evolução por turno* ampliado em 2 linhas de cabeçalho, janela deslizante de **6 turnos** com navegação `« ‹ T#–T# › »` (histórico completo preservado e modo **Acumulado** somando desde o Turno 1), legenda amarela exibindo **`Dano`**, visibilidade de métricas salva **por personagem** (`wdm_chart_vis_by_char`) com **Equipe** desmarcada por padrão, e rótulos dinâmicos destacando turno a turno a métrica visível de maior valor (ideal para suportes).
+  * **Janela de Atualização (`janela_atualizacao.py`) + Updater silencioso (`Wakfu Damage Meter.py`):** visual 100% arredondado Obsidiana & Ouro em Pillow 4× com barras conectoras dourado→esmeralda entre etapas, e execução de `atualizador_ninja.bat` totalmente oculta (zero janela de CMD).
+  * **Modo Foco (`modo_monoconta.py`):** estrutura `396×434px` (100% em 1080p) e fontes originais preservadas; fundo Obsidiana real restaurado nos cards; total em destaque (`166.200`) com ponto + brilho dourado + sombra destacada; total de cada turno (`95.804 dano`) em `Segoe UI Black` limpo sem brilho; `1 alvo` em semibold branco-prata; tags `T1`/`T2`/`T3` compactas (`18×13`, `22×13` em `T10+`); bordas e danos das magias com brilho dourado luminoso; danos compactos exibindo 1 casa decimal entre `10K` e `99.9K` (`11.8K`, `10.8K`); animações fluidas a cada spell usada (pulso elástico no total, delta `+28.600` com pop, contagem individual + pulso por magia, ~6 ms/frame durante o cast e `0% CPU` em repouso).
+* **Diretrizes da Ankama (`.agents/rules/ankama-guidelines.md`):** 100% conformes e obrigatórias antes de qualquer nova funcionalidade ou release.
+* **Push no Windows:** `git push` via PowerShell falha com `schannel: SEC_E_UNTRUSTED_ROOT` (nunca desativar SSL) — sempre orientar o usuário a fazer o push pelo **GitHub Desktop**.
 
-### Pendências Futuras (Pós-v2.0.0.0)
+### Pendências Futuras
 * Quando o usuário fornecer o ícone oficial do jogo de **Arquimonstro**, salvar como `icones_magias/ui_boss_archmonster.png` e adicionar o catálogo PT-BR em `historico_combates.py` (`classify_boss_kind` e `/assets/boss/archmonster` já estão preparados).
