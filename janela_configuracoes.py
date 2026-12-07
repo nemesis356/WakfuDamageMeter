@@ -2524,9 +2524,8 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
 
         if is_mono:
             app.opacity_var.set(100)
-            if classic_sliders_frame.winfo_ismapped():
-                classic_sliders_frame.pack_forget()
-            if not mono_sliders_frame.winfo_ismapped():
+            classic_sliders_frame.pack_forget()
+            if mono_sliders_frame.winfo_manager() != "pack":
                 mono_sliders_frame.pack(fill="both", expand=True)
             mono_header_scale_var.set(int(getattr(app, "mono_header_scale_percent", getattr(app, "mono_scale_percent", 100))))
             mono_cards_scale_var.set(int(getattr(app, "mono_cards_scale_percent", getattr(app, "mono_scale_percent", 100))))
@@ -2539,9 +2538,8 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
             rail_scale_slider.sync()
         else:
             app.opacity_var.set(app.classic_opacity_percent)
-            if mono_sliders_frame.winfo_ismapped():
-                mono_sliders_frame.pack_forget()
-            if not classic_sliders_frame.winfo_ismapped():
+            mono_sliders_frame.pack_forget()
+            if classic_sliders_frame.winfo_manager() != "pack":
                 classic_sliders_frame.pack(fill="both", expand=True)
             opacity_val_lbl.config(text=f"{int(app.classic_opacity_percent)}%")
             opacity_slider.sync()

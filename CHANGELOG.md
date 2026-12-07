@@ -1,6 +1,13 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.7.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.7.1`).
+
+## [2.0.7.1] - 2026-12-07
+
+### Corrigido
+* **Sliders duplicados em *Aparência e Escalas* ao trocar de modo (`janela_configuracoes.py`):** substituída a checagem `winfo_ismapped()` por `pack_forget()` incondicional + `winfo_manager() != "pack"`, impedindo que os sliders do Modo Padrão e do Modo Foco ficassem empilhados ao alternar o modo na aba *Exibição*.
+
+---
 
 ## [2.0.7.0] - 2026-12-07
 
