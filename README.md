@@ -1,4 +1,4 @@
-# Wakfu Damage Meter (`v2.0.6.0`)
+# Wakfu Damage Meter (`v2.0.6.1`)
 
 O **Wakfu Damage Meter** é um aplicativo de sobreposição (*overlay*) e análise pós-combate leve, desenvolvido para o MMORPG **Wakfu** em Português (PT-BR). Ele acompanha em tempo real **Dano Causado**, **Cura**, **Armadura**, **Dano Sofrido**, **Elementos (%)**, **Origem do Dano** (*Direto, Invocações e Indireto*) e **Críticos**, centralizando todo o histórico e as análises pós-combate na **Dashboard Interativa** em SQLite.
 
@@ -81,7 +81,7 @@ Interface escura em 2 colunas sem abas nem rolagem externa, com cantos perfeitam
 1. Baixe a versão mais recente na seção **Releases** deste repositório.
 2. Extraia o conteúdo do arquivo `.zip` em uma pasta de sua preferência.
 3. Execute o arquivo `Wakfu Damage Meter.exe`. O aplicativo ficará acessível pelo ícone na **bandeja do sistema** (ao lado do relógio) — clique com o botão direito no ícone da bandeja ou no overlay para abrir as **Configurações**, abrir a **Dashboard**, alternar entre **Modo Padrão** e **Modo Foco**, escolher o personagem monitorado ou ativar a **Troca Automática (Heróis)**.
-4. Caso o seu jogo não esteja instalado no diretório padrão do Ankama Launcher (`%APPDATA%\zaap\gamesLogs\wakfu\logs`), abra as Configurações e selecione a pasta onde se encontra o arquivo `wakfu.log`.
+4. O caminho do `wakfu.log` é detectado automaticamente tanto para o **Ankama Launcher** (`%APPDATA%\zaap\gamesLogs\wakfu\logs`) quanto para o **Steam** (incluindo bibliotecas em outros discos). Caso utilize um diretório personalizado, basta selecioná-lo nas Configurações.
 
 ---
 

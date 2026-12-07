@@ -130,8 +130,10 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 ## 5. Pendências Atuais e Exatamente Onde Paramos
 
-### Estado Atual (`v2.0.6.0` — publicado em `main` e `develop`)
-* **Versão atual em produção (`main` / tag `v2.0.6.0`):**
+### Estado Atual (`v2.0.6.1` — publicado em `main` e `develop`)
+* **Versão atual em produção (`main` / tag `v2.0.6.1`):**
+  * **Auto-detecção de log (Ankama Launcher + Steam) (`Wakfu Damage Meter.py`):** `detect_default_log_path()` descobre automaticamente tanto `%APPDATA%\zaap\gamesLogs\wakfu\logs` quanto bibliotecas do Steam (via Registro + `libraryfolders.vdf`), escolhendo o `wakfu.log` mais recente e se recuperando automaticamente se um caminho salvo anteriormente não existir mais.
+  * **Janela de Configurações (`janela_configuracoes.py`):** `WIN_H` ajustado para `848px` (zero corte vertical na coluna esquerda / campo do log).
   * **Dashboard Pós-Combate (`dashboard_combates.py`):** gráfico *Evolução por turno* ampliado em 2 linhas de cabeçalho, janela deslizante de **6 turnos** com navegação `« ‹ T#–T# › »` (histórico completo preservado e modo **Acumulado** somando desde o Turno 1), legenda amarela exibindo **`Dano`**, visibilidade de métricas salva **por personagem** (`wdm_chart_vis_by_char`) com **Equipe** desmarcada por padrão, e rótulos dinâmicos destacando turno a turno a métrica visível de maior valor (ideal para suportes).
   * **Janela de Atualização (`janela_atualizacao.py`) + Updater silencioso (`Wakfu Damage Meter.py`):** visual 100% arredondado Obsidiana & Ouro em Pillow 4× com barras conectoras dourado→esmeralda entre etapas, e execução de `atualizador_ninja.bat` totalmente oculta (zero janela de CMD).
   * **Modo Foco (`modo_monoconta.py` + `janela_configuracoes.py`):** cabeçalho limpo sem a caixa escura `RECORDE A BATER` (`396×406px` em 1080p, corredor de `26px` para o delta `+28.600` em `ui_bold` tamanho `+1`); pílula compacta unificada fora de combate (`396×46px` em `45%` de opacidade exibindo `[AUTO] · NOME · Recorde: 245K`, subindo para `95%` no hover); novo toggle opcional **Modo Só Skills (sem topo)** no botão direito e nas Configurações (`396×294px`, arraste direto pelos cards); e cápsula de controles 100% arredondada (`76×22px`) com ícone vetorial 4× de barras crescentes douradas para a Dashboard + engrenagem + `✕`.
