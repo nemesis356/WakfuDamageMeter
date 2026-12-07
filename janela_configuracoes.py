@@ -62,7 +62,7 @@ FONT_SM = ("Segoe UI", 8)
 FONT_SM_SB = ("Segoe UI", 8, "bold")
 
 WIN_W = 884
-WIN_H = 796
+WIN_H = 848
 HEADER_H = 54
 FOOTER_H = 34
 CORNER_RADIUS = 20
