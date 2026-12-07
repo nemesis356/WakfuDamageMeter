@@ -1,6 +1,17 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.6.1`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.6.2`).
+
+## [2.0.6.2] - 2026-12-07
+
+### Adicionado
+* **Suporte ao novo Ankama Launcher (`zaap2`) na auto-detecção (`Wakfu Damage Meter.py`):** `detect_default_log_path()` agora detecta automaticamente os logs em `%APPDATA%\zaap2\repositories\...\wakfu\...\logs\logs` (e `zaap2\gamesLogs\wakfu\logs`), migrando automaticamente do `zaap` antigo quando um `wakfu.log` mais recente é encontrado.
+* **Indicador de status do log nas Configurações (`janela_configuracoes.py`):** o campo *Pasta do log (`wakfu.log`)* exibe feedback imediato (**`✓ wakfu.log encontrado`** ou **`✗ wakfu.log não encontrado`**).
+
+### Corrigido
+* **Resolução e aplicação imediata da pasta de log (`Wakfu Damage Meter.py` + `janela_configuracoes.py`):** `resolve_wakfu_log_file()` agora remove aspas/espaços colados do Windows e busca automaticamente na subpasta `logs\` quando o usuário aponta um nível acima (`...\windows\logs`); colar um caminho nas Configurações agora salva e recarrega o `LogTailer` também ao sair do campo (`<FocusOut>`) ou fechar a janela (sem depender apenas de `Enter`), e o `LogTailer` troca automaticamente de arquivo caso o caminho configurado mude em runtime.
+
+---
 
 ## [2.0.6.1] - 2026-12-07
 

@@ -936,7 +936,14 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     )
 
     # Fechamento limpo
+    _log_commit_cb = {"fn": None}
+
     def _close_settings(_ev=None):
+        if callable(_log_commit_cb["fn"]):
+            try:
+                _log_commit_cb["fn"]()
+            except Exception:
+                pass
         _close_mono_dropdown()
         try:
             if tw.winfo_exists():
@@ -1621,23 +1628,72 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     dash_hk_cap_btn.pack(side="left", padx=(8, 0))
 
     # Pasta do log
-    tk.Label(left_col, text="Pasta do log (wakfu.log)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(fill="x", pady=(0, 5))
+    log_hdr = tk.Frame(left_col, bg=BG_SHELL)
+    log_hdr.pack(fill="x", pady=(0, 5))
+    tk.Label(log_hdr, text="Pasta do log (wakfu.log)", bg=BG_SHELL, fg=TXT_SEC, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    log_status_lbl = tk.Label(log_hdr, text="", bg=BG_SHELL, fg=TXT_MUTED, font=FONT_SM, anchor="e")
+    log_status_lbl.pack(side="right")
+
     log_row = tk.Frame(left_col, bg=BG_SHELL)
     log_row.pack(fill="x")
+
+    _last_committed_log = {"val": str(app.log_path_var.get() or "").strip()}
+
+    def _check_log_exists(raw_path: str) -> bool:
+        p = str(raw_path or "").strip().strip('"').strip("'").strip()
+        if not p:
+            return False
+        p = os.path.normpath(os.path.expandvars(p))
+        if os.path.isfile(p):
+            return True
+        if os.path.isdir(p):
+            if os.path.isfile(os.path.join(p, "wakfu.log")):
+                return True
+            if os.path.isfile(os.path.join(p, "logs", "wakfu.log")):
+                return True
+        return False
+
+    def _refresh_log_status():
+        cur_p = str(app.log_path_var.get() or "").strip()
+        if _check_log_exists(cur_p):
+            log_status_lbl.config(text="✓ wakfu.log encontrado", fg=GREEN_TXT)
+        else:
+            log_status_lbl.config(text="✗ wakfu.log não encontrado", fg=CORAL)
+
+    def _commit_log_path(force_reparse: bool = False):
+        cleaned = str(app.log_path_var.get() or "").strip().strip('"').strip("'").strip()
+        if cleaned != app.log_path_var.get():
+            app.log_path_var.set(cleaned)
+        changed = (cleaned != _last_committed_log["val"])
+        if changed or force_reparse:
+            _last_committed_log["val"] = cleaned
+            app._save_config()
+            if hasattr(app, "tailer") and app.tailer is not None:
+                app.tailer.request_reparse()
+        _refresh_log_status()
+
+    _log_commit_cb["fn"] = _commit_log_path
 
     log_input = RoundedInput(
         log_row, app.log_path_var, width=col_w - 44, height=30,
         placeholder="Caminho da pasta gamesLogs\\wakfu...", fg=TXT_SEC, font=FONT_SM,
-        on_return=lambda: (app._save_config(), app.tailer.request_reparse())
+        on_return=lambda: _commit_log_path(force_reparse=True)
     )
     log_input.pack(side="left")
+    log_input.entry.bind("<FocusOut>", lambda _e: _commit_log_path(force_reparse=False), add="+")
+
+    def _choose_log_dir():
+        app._choose_path(tw)
+        _last_committed_log["val"] = str(app.log_path_var.get() or "").strip()
+        _refresh_log_status()
 
     RoundedButton(
-        log_row, text="...", command=lambda: app._choose_path(tw),
+        log_row, text="...", command=_choose_log_dir,
         width=36, height=30, radius=8,
         bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
         fg=GOLD, outline=BORDER_INPUT, hover_outline=GOLD
     ).pack(side="left", padx=(8, 0))
+    _refresh_log_status()
 
     # ==================== COLUNA DIREITA — SEÇÃO 3: COMPANHEIROS (IA) ====================
     tk.Label(right_col, text="Companheiros (IA)", bg=BG_SHELL, fg=TXT_PRI, font=FONT_H2, anchor="w").pack(fill="x")

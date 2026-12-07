@@ -896,6 +896,36 @@ def test_dashboard_combates(wdm):
     print("[PASS] 8. Dashboard v2.0 (HTTP local, filtros ignorados, seleção/exclusão múltipla e assets) OK")
 
 
+def test_log_detection(wdm):
+    import tempfile
+    import time
+
+    with tempfile.TemporaryDirectory() as tmp:
+        old_zaap = os.path.join(tmp, "zaap", "gamesLogs", "wakfu", "logs")
+        zaap2_parent = os.path.join(tmp, "zaap2", "repositories", "production", "wakfu", "main", "windows", "logs")
+        zaap2_nested = os.path.join(zaap2_parent, "logs")
+        os.makedirs(old_zaap, exist_ok=True)
+        os.makedirs(zaap2_nested, exist_ok=True)
+
+        old_log = os.path.join(old_zaap, "wakfu.log")
+        new_log = os.path.join(zaap2_nested, "wakfu.log")
+        with open(old_log, "w", encoding="utf-8") as f:
+            f.write("old\n")
+        os.utime(old_log, (time.time() - 3600, time.time() - 3600))
+        with open(new_log, "w", encoding="utf-8") as f:
+            f.write("new\n")
+
+        # 1. Resolve subpasta logs/ automaticamente quando o usuário aponta para ...\windows\logs
+        assert os.path.abspath(wdm.resolve_wakfu_log_file(zaap2_parent)) == os.path.abspath(new_log)
+        # 2. Remove aspas de "Copiar como caminho" do Windows
+        assert os.path.abspath(wdm.resolve_wakfu_log_file(f'  "{zaap2_nested}"  ')) == os.path.abspath(new_log)
+        # 3. detect_default_log_path escolhe o wakfu.log mais recente (zaap2 sobre zaap antigo)
+        detected = wdm.detect_default_log_path(extra_candidates=[old_zaap, zaap2_parent, zaap2_nested])
+        assert os.path.abspath(detected) == os.path.abspath(zaap2_nested), f"Esperado {zaap2_nested}, obtido {detected}"
+
+    print("[PASS] 9. Auto-detecção e resolução de logs (zaap / zaap2 / logs\\logs / aspas) OK")
+
+
 def main():
     test_syntax()
     test_assets_and_icons()
@@ -906,6 +936,7 @@ def main():
     test_janela_configuracoes()
     test_historico_combates(wdm)
     test_dashboard_combates(wdm)
+    test_log_detection(wdm)
     print("\nALL SMOKE TESTS PASSED!")
 
 
