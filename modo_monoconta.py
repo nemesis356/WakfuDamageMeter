@@ -47,10 +47,12 @@ BASE_MAX_HEIGHT = 460
 BASE_RECORD_BOX_W = 128
 BASE_RECORD_BOX_H = 54
 BASE_RECORD_BOX_Y = 6
-BASE_HEADER_BASE_Y = 78
+BASE_HEADER_BASE_Y = 50       # Sem caixa escura de recorde (~28px mais compacto + corredor de 26px para o delta flutuante)
 BASE_PROG_W = 284
 BASE_PROG_H = 9
-BASE_CARDS_START_Y = 168      # Direto abaixo de "% / Recorde" (sem alerta de perigo)
+BASE_CARDS_START_Y = 140      # Direto abaixo de "% / Recorde" (sem alerta de perigo)
+BASE_SKILLS_ONLY_TOP_Y = 28   # Faixa transparente discreta para barra de hover sem deslocar os cards
+BASE_IDLE_PILL_H = 30         # Pílula compacta unificada fora de combate (45% opacidade)
 
 BASE_CARD_RADIUS = 7
 BASE_CARD_GAP = 8
@@ -1541,6 +1543,7 @@ class MonoAccountOverlay:
         find_avatar_file=None,
         on_party_rail_changed=None,
         on_party_rail_position_changed=None,
+        on_skills_only_changed=None,
         initial_x=None,
         initial_y=None,
         initial_records=None,
@@ -1549,6 +1552,7 @@ class MonoAccountOverlay:
         initial_party_rail_enabled=None,
         initial_party_rail_x=None,
         initial_party_rail_y=None,
+        initial_skills_only=False,
         initial_scale_percent=100,
         initial_party_rail_scale_percent=100,
     ):
@@ -1568,6 +1572,8 @@ class MonoAccountOverlay:
         self._on_hero_chars_changed = on_hero_chars_changed
         self._on_party_rail_changed = on_party_rail_changed
         self._on_party_rail_position_changed = on_party_rail_position_changed
+        self._on_skills_only_changed = on_skills_only_changed
+        self.skills_only = bool(initial_skills_only)
         self.user_scale_percent = clamp_scale_percent(initial_scale_percent)
         self.party_rail_scale_percent = clamp_scale_percent(initial_party_rail_scale_percent)
 
@@ -1634,7 +1640,7 @@ class MonoAccountOverlay:
             self.pos_y = initial_y
         else:
             self.pos_y = default_y
-        self.cur_height = self.cards_start_y + self.shadow_pad
+        self.cur_height = self.idle_pill_h + (self.shadow_pad * 2)
 
         # Estado de dados
         self._last_data_sig = None
@@ -1738,10 +1744,12 @@ class MonoAccountOverlay:
         self.record_box_w = self._s(BASE_RECORD_BOX_W, 74)
         self.record_box_h = self._s(BASE_RECORD_BOX_H, 32)
         self.record_box_y = self._s(BASE_RECORD_BOX_Y, 4)
-        self.header_base_y = self._s(BASE_HEADER_BASE_Y, 44)
+        self.header_base_y = self._s(BASE_HEADER_BASE_Y, 32)
         self.prog_w = self._s(BASE_PROG_W, 150)
         self.prog_h = self._s(BASE_PROG_H, 5)
-        self.cards_start_y = self._s(BASE_CARDS_START_Y, 96)
+        self.cards_start_y = self._s(BASE_CARDS_START_Y, 86)
+        self.skills_only_top_y = self._s(BASE_SKILLS_ONLY_TOP_Y, 20)
+        self.idle_pill_h = self._s(BASE_IDLE_PILL_H, 22)
 
         self.card_radius = self._s(BASE_CARD_RADIUS, 4)
         self.card_gap = self._s(BASE_CARD_GAP, 4)
@@ -1788,13 +1796,42 @@ class MonoAccountOverlay:
                 self._icon_target_x[key] = tx
                 self._icon_cur_x[key] = tx
             cursor_y += card_h + self.card_gap
-        if self._turn_order:
-            content_h = int(cursor_y)
-        elif not self.active_char:
-            content_h = self._s(48, 32)
+        if self._is_idle_pill_mode():
+            self.cur_height = self.idle_pill_h + (self.shadow_pad * 2)
         else:
-            content_h = 0
-        self.cur_height = min(self.cards_start_y + content_h + self.shadow_pad, self.max_height)
+            origin_y = self.skills_only_top_y if self.skills_only else self.cards_start_y
+            if self._turn_order:
+                content_h = int(cursor_y)
+            elif not self.active_char:
+                content_h = self._s(48, 32)
+            else:
+                content_h = 0
+            min_h = (self.skills_only_top_y + self.idle_pill_h + self.shadow_pad) if self.skills_only else (self.cards_start_y + self.shadow_pad)
+            self.cur_height = max(min_h, min(origin_y + content_h + self.shadow_pad, self.max_height))
+
+    def _is_idle_pill_mode(self) -> bool:
+        """Retorna True fora de combate (sem cards ativos), exibindo a pílula compacta unificada."""
+        return (not bool(getattr(self, "_is_combat_active", False))) and (not bool(getattr(self, "_turn_order", [])))
+
+    def set_skills_only(self, enabled: bool):
+        """Ativa/desativa o Modo Só Skills (oculta o contador de dano do topo em combate)."""
+        flag = bool(enabled)
+        if flag == self.skills_only:
+            return
+        self.skills_only = flag
+        self._last_data_sig = None
+        self._relayout_visible_turns()
+        self._apply_geometry()
+        if self.visible:
+            self._render()
+
+    def _toggle_skills_only_from_menu(self):
+        new_state = not bool(self.skills_only)
+        self.set_skills_only(new_state)
+        if self._on_skills_only_changed:
+            self._on_skills_only_changed(new_state)
+        elif self.visible:
+            self._render()
 
     def set_scale_percent(self, percent: int):
         """Altera a escala do Modo Foco (direita) ao vivo (75%..150%, passo 5%)."""
@@ -2351,6 +2388,20 @@ class MonoAccountOverlay:
         rail_lbl.bind("<Leave>", lambda e, w=rail_lbl, f=rail_fg: w.config(bg="#1a1a20", fg=f))
         rail_lbl.bind("<Button-1>", lambda e: _run_action(self._toggle_party_rail_from_menu))
 
+        # Toggle discreto: Modo Só Skills (ocultar topo de dano em combate)
+        sk_only_on = bool(self.skills_only)
+        sk_only_txt = "▤ Modo Só Skills (sem topo): ON" if sk_only_on else "▤ Modo Só Skills (sem topo): OFF"
+        sk_only_fg = "#4caf7d" if sk_only_on else "#cccccc"
+        sk_only_lbl = tk.Label(
+            inner, text=sk_only_txt, bg="#1a1a20", fg=sk_only_fg,
+            font=("Segoe UI", 9, "bold" if sk_only_on else "normal"),
+            anchor="w", padx=10, pady=5, cursor="hand2"
+        )
+        sk_only_lbl.pack(fill="x")
+        sk_only_lbl.bind("<Enter>", lambda e, w=sk_only_lbl: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a")))
+        sk_only_lbl.bind("<Leave>", lambda e, w=sk_only_lbl, f=sk_only_fg: w.config(bg="#1a1a20", fg=f))
+        sk_only_lbl.bind("<Button-1>", lambda e: _run_action(self._toggle_skills_only_from_menu))
+
         tk.Frame(inner, bg="#2c2c38", height=1).pack(fill="x", padx=6, pady=3)
 
         def _add_item(label_txt, callback, fg_color="#ffffff"):
@@ -2402,15 +2453,50 @@ class MonoAccountOverlay:
             widget.bind("<Motion>", self._on_motion)
             widget.bind("<Leave>", self._on_leave)
 
+    def _get_hover_pill_rect(self):
+        """Retorna (pill_x0, pill_y0, pill_w, pill_h, dash_w, gear_w) alinhado com compose_frame."""
+        pill_w, pill_h, dash_w, gear_w = self._get_hover_controls_geometry()
+        right_edge = self.win_width - self.right_pad
+        gap = self._s(6, 4)
+
+        if self._is_idle_pill_mode():
+            idle_x0 = getattr(self, "_last_idle_pill_x0", max(pill_w + gap + 4, right_edge - self._s(180, 120)))
+            pill_x0 = max(2, idle_x0 - pill_w - gap)
+            pill_y0 = self.shadow_pad + max(0, (self.idle_pill_h - pill_h) // 2)
+            return pill_x0, pill_y0, pill_w, pill_h, dash_w, gear_w
+
+        if self.skills_only:
+            micro_x0 = getattr(self, "_last_micro_pill_x0", max(pill_w + gap + 4, right_edge - self._s(88, 64)))
+            pill_x0 = max(2, micro_x0 - pill_w - gap)
+            pill_y0 = max(2, (self.skills_only_top_y - pill_h) // 2)
+            return pill_x0, pill_y0, pill_w, pill_h, dash_w, gear_w
+
+        # Modo Foco padrão em combate (sem caixa escura de recorde): controles à esquerda da linha AUTO · NOME
+        top_row_x0 = getattr(self, "_last_top_row_x0", right_edge - self.prog_w)
+        pill_x0 = max(2, top_row_x0 - pill_w - gap)
+        pill_y0 = max(2, self._s(13, 9) - (pill_h // 2))
+        return pill_x0, pill_y0, pill_w, pill_h, dash_w, gear_w
+
     def _on_motion(self, event):
-        in_header = (event.y <= self.cards_start_y and not self.clickthrough)
-        if in_header != self._header_hovered:
-            self._header_hovered = in_header
+        if self.clickthrough:
+            in_hover = False
+        elif self._is_idle_pill_mode() or self.skills_only:
+            in_hover = (0 <= event.y <= self.cur_height)
+        else:
+            in_hover = (event.y <= self.cards_start_y)
+        if in_hover != self._header_hovered:
+            self._header_hovered = in_hover
+            if self._is_idle_pill_mode() and self.active_char:
+                self._target_alpha = 0.95 if in_hover else MONO_IDLE_FADE_ALPHA
+                self._schedule_anim()
             self._render()
 
     def _on_leave(self, event):
         if self._header_hovered:
             self._header_hovered = False
+            if self._is_idle_pill_mode() and self.active_char:
+                self._target_alpha = MONO_IDLE_FADE_ALPHA
+                self._schedule_anim()
             self._render()
 
     def _on_left_press(self, event):
@@ -2418,12 +2504,12 @@ class MonoAccountOverlay:
             self._close_context_popup()
         if self.clickthrough:
             return
-        if event.y <= self.cards_start_y:
+
+        is_idle = self._is_idle_pill_mode()
+        can_drag = is_idle or self.skills_only or (event.y <= self.cards_start_y)
+        if can_drag:
             if self._header_hovered:
-                rec_x = (self.win_width - self.right_pad) - self.record_box_w
-                pill_w, pill_h, dash_w, gear_w = self._get_hover_controls_geometry()
-                pill_x0 = max(2, rec_x - pill_w - self._s(6, 4))
-                pill_y0 = self.record_box_y + self._s(2, 1)
+                pill_x0, pill_y0, pill_w, pill_h, dash_w, gear_w = self._get_hover_pill_rect()
                 if pill_y0 - 2 <= event.y <= pill_y0 + pill_h + 2 and pill_x0 <= event.x <= pill_x0 + pill_w:
                     rel_x = event.x - pill_x0
                     if rel_x < dash_w:
@@ -2483,7 +2569,12 @@ class MonoAccountOverlay:
             self._render()
 
     def _apply_geometry(self):
-        min_h = self.cards_start_y + self.shadow_pad
+        if self._is_idle_pill_mode():
+            min_h = self.idle_pill_h + (self.shadow_pad * 2)
+        elif self.skills_only:
+            min_h = self.skills_only_top_y + self.idle_pill_h + self.shadow_pad
+        else:
+            min_h = self.cards_start_y + self.shadow_pad
         h = max(min_h, min(int(self.cur_height), self.max_height))
         self.cur_height = h
         self.window.geometry(f"{self.win_width}x{h}+{self.pos_x}+{self.pos_y}")
@@ -2969,9 +3060,10 @@ class MonoAccountOverlay:
             if c_total > 0 and ((not is_combat) or (baseline > 0 and c_total > baseline)):
                 self._commit_record_if_higher(cname, c_total)
 
-        has_visible_data = (vm["total_combat"] > 0 or bool(visible_turn_order))
-        if is_combat or not vm["char_name"] or not has_visible_data:
+        if is_combat or not vm["char_name"]:
             new_target_alpha = MONO_ACTIVE_ALPHA
+        elif self._header_hovered and not self.clickthrough:
+            new_target_alpha = 0.95
         else:
             new_target_alpha = MONO_IDLE_FADE_ALPHA
 
@@ -2979,6 +3071,7 @@ class MonoAccountOverlay:
             is_combat,
             bool(self.auto_switch_enabled),
             bool(self.hero_chars),
+            bool(self.skills_only),
             vm["char_name"],
             vm.get("char_breed"),
             vm["total_combat"],
@@ -3120,14 +3213,18 @@ class MonoAccountOverlay:
                 self._skill_disp_dmg.pop(k, None)
                 self._skill_hit_pulse.pop(k, None)
 
-        if self._turn_order:
-            content_h = int(cursor_y)
-        elif not self.active_char:
-            content_h = self._s(48, 32)
+        if self._is_idle_pill_mode():
+            self.cur_height = self.idle_pill_h + (self.shadow_pad * 2)
         else:
-            content_h = 0
-        desired_h = self.cards_start_y + content_h + self.shadow_pad
-        self.cur_height = min(desired_h, self.max_height)
+            origin_y = self.skills_only_top_y if self.skills_only else self.cards_start_y
+            if self._turn_order:
+                content_h = int(cursor_y)
+            elif not self.active_char:
+                content_h = self._s(48, 32)
+            else:
+                content_h = 0
+            min_h = (self.skills_only_top_y + self.idle_pill_h + self.shadow_pad) if self.skills_only else (self.cards_start_y + self.shadow_pad)
+            self.cur_height = max(min_h, min(origin_y + content_h + self.shadow_pad, self.max_height))
 
         if self.visible:
             self._apply_geometry()
@@ -3348,15 +3445,15 @@ class MonoAccountOverlay:
 
     def _get_hover_controls_geometry(self) -> tuple[int, int, int, int]:
         """Retorna (pill_w, pill_h, dash_w, gear_w) garantindo alinhamento exato entre render e clique."""
-        dash_w = self._s(68, 50)
-        gear_w = self._s(24, 17)
-        close_w = self._s(24, 17)
+        dash_w = self._s(26, 19)
+        gear_w = self._s(24, 18)
+        close_w = self._s(26, 19)
         pill_w = dash_w + gear_w + close_w
         pill_h = self._s(22, 16)
         return pill_w, pill_h, dash_w, gear_w
 
     def _get_hover_controls_pil(self) -> Image.Image:
-        """Renderiza a cápsula de controles ('Dashboard' em amarelo brilhante + engrenagem vetorial + X vetorial)."""
+        """Renderiza a pílula 100% arredondada de controles vetoriais 4x (Dashboard barras douradas + Engrenagem + X)."""
         pill_w, pill_h, dash_w, gear_w = self._get_hover_controls_geometry()
         key = (pill_w, pill_h, dash_w, gear_w, self.ui_scale)
         cached = getattr(self, "_hover_controls_pil", None)
@@ -3365,34 +3462,53 @@ class MonoAccountOverlay:
 
         ss = 4
         sw, sh = pill_w * ss, pill_h * ss
-        rad = self._s(4, 3) * ss
+        rad = sh // 2
         img_hi = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
         d = ImageDraw.Draw(img_hi)
 
-        # Fundo arredondado com borda dourada discreta e 2 divisórias
+        # Pílula 100% arredondada Obsidiana & Ouro com 2 divisórias sutis
         d.rounded_rectangle(
             (0, 0, sw - 1, sh - 1),
             radius=rad,
-            fill=(14, 17, 24, 228),
-            outline=(114, 100, 56, 215),
+            fill=(11, 14, 21, 240),
+            outline=(150, 130, 74, 215),
             width=ss
         )
         div1_x = dash_w * ss
         div2_x = (dash_w + gear_w) * ss
         div_w = max(2, ss // 2)
-        d.line((div1_x, 4 * ss, div1_x, sh - 4 * ss), fill=(86, 96, 114, 120), width=div_w)
-        d.line((div2_x, 4 * ss, div2_x, sh - 4 * ss), fill=(86, 96, 114, 120), width=div_w)
+        div_pad = int(round(sh * 0.24))
+        d.line((div1_x, div_pad, div1_x, sh - div_pad), fill=(86, 96, 114, 115), width=div_w)
+        d.line((div2_x, div_pad, div2_x, sh - div_pad), fill=(86, 96, 114, 115), width=div_w)
 
         cy = sh / 2.0
-        icon_slot_w = gear_w * ss
 
-        # ---- Ícone 2 (Centro): Engrenagem vetorial (Configurações) ----
+        # ---- Ícone 1 (Esquerda): Gráfico de Barras crescente dourado (Dashboard) ----
+        dx = (div1_x * 0.5) + (1.2 * ss)
+        bar_col = (244, 214, 118, 255)
+        bar_col_hi = (255, 236, 164, 255)
+        icon_h = sh * 0.50
+        base_y = cy + (icon_h * 0.5)
+        bw = max(4, int(round(2.3 * ss)))
+        bgap = max(3, int(round(1.4 * ss)))
+        total_bw = bw * 3 + bgap * 2
+        bx0 = dx - (total_bw / 2.0)
+        heights = (icon_h * 0.48, icon_h * 0.74, icon_h * 1.0)
+        br = max(2, bw // 3)
+        for idx, bh in enumerate(heights):
+            x0 = bx0 + idx * (bw + bgap)
+            y0 = base_y - bh
+            col = bar_col_hi if idx == 2 else bar_col
+            d.rounded_rectangle((x0, y0, x0 + bw, base_y), radius=br, fill=col)
+
+        # ---- Ícone 2 (Centro): Engrenagem vetorial harmonizada (Configurações) ----
+        icon_slot_w = gear_w * ss
         gx = div1_x + (icon_slot_w * 0.5)
-        gear_col = (226, 230, 238, 255)
-        outer_r = min(icon_slot_w, sh) * 0.34
+        gear_col = (224, 230, 240, 255)
+        outer_r = sh * 0.27
         body_r = outer_r * 0.72
-        hole_r = outer_r * 0.33
-        tooth_w = max(4, int(round(outer_r * 0.38)))
+        hole_r = outer_r * 0.34
+        tooth_w = max(4, int(round(outer_r * 0.36)))
 
         for i in range(8):
             ang = i * (math.pi / 4.0)
@@ -3405,13 +3521,13 @@ class MonoAccountOverlay:
             d.ellipse((x2 - cap_r, y2 - cap_r, x2 + cap_r, y2 + cap_r), fill=gear_col)
 
         d.ellipse((gx - body_r, cy - body_r, gx + body_r, cy + body_r), fill=gear_col)
-        d.ellipse((gx - hole_r, cy - hole_r, gx + hole_r, cy + hole_r), fill=(14, 17, 24, 255))
+        d.ellipse((gx - hole_r, cy - hole_r, gx + hole_r, cy + hole_r), fill=(11, 14, 21, 255))
 
         # ---- Ícone 3 (Direita): Cruz "X" vetorial (Fechar) ----
         close_slot_w = sw - div2_x
-        xx = div2_x + (close_slot_w * 0.5) - (0.3 * ss)
+        xx = div2_x + (close_slot_w * 0.5) - (1.0 * ss)
         x_col = (242, 130, 130, 255)
-        xr = min(close_slot_w, sh) * 0.25
+        xr = sh * 0.21
         lw = max(4, int(round(ss * 1.45)))
         cap_xr = lw * 0.48
         pts = [
@@ -3426,16 +3542,6 @@ class MonoAccountOverlay:
             d.ellipse((px - cap_xr, py - cap_xr, px + cap_xr, py + cap_xr), fill=x_col)
 
         out = img_hi.resize((pill_w, pill_h), Image.Resampling.LANCZOS)
-
-        # ---- Texto 1 (Esquerda): "Dashboard" em amarelo brilhante nítido ----
-        f_dash = _FontCache.get("ui_bold", self._s(10.5, 8))
-        ImageDraw.Draw(out).text(
-            (dash_w / 2.0, pill_h / 2.0),
-            "Dashboard",
-            font=f_dash,
-            fill=(255, 224, 102, 255),
-            anchor="mm",
-        )
         self._hover_controls_pil = (key, out)
         return out
 
@@ -3761,31 +3867,198 @@ class MonoAccountOverlay:
         if sx1 > sx0 and sy1 > sy0:
             canvas_img.alpha_composite(sp_img, dest=(max(0, dx0), max(0, dy0)), source=(sx0, sy0, sx1, sy1))
 
+    def _draw_lock_icon(self, img: Image.Image, cx: int, cy: int):
+        """Desenha um pequeno cadeado vetorial dourado indicando click-through ativo."""
+        ld = ImageDraw.Draw(img)
+        bw_l = self._s(8, 6)
+        bh_l = self._s(6, 4)
+        arc_r = max(2, bw_l // 2 - 1)
+        ld.arc(
+            (cx - arc_r, cy - bh_l // 2 - arc_r - 1, cx + arc_r, cy - bh_l // 2 + arc_r - 1),
+            180, 360, fill=(236, 206, 112, 235), width=max(1, self._s(1, 1))
+        )
+        ld.rounded_rectangle(
+            (cx - bw_l // 2, cy - bh_l // 2, cx + bw_l // 2, cy + bh_l // 2),
+            radius=1, fill=(236, 206, 112, 235)
+        )
+
+    def _draw_drag_dots(self, img: Image.Image, x0: int, cy: int):
+        """Desenha 6 pontinhos sutis de alça de arraste (2x3)."""
+        d = ImageDraw.Draw(img)
+        r = max(1, self._s(1, 1))
+        step = self._s(4, 3)
+        for col in range(2):
+            for row in (-1, 0, 1):
+                px = x0 + col * step
+                py = cy + row * step
+                d.ellipse((px - r, py - r, px + r, py + r), fill=(164, 174, 192, 175))
+
+    def _compose_idle_pill_frame(self, w: int, h: int) -> Image.Image:
+        """Compõe a pílula compacta unificada fora de combate (45% opacidade): [AUTO] · NOME · Recorde: 245K."""
+        frame = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        right_edge = w - self.right_pad
+        pill_h = self.idle_pill_h
+        pill_y = self.shadow_pad
+
+        shown_record = self._fight_baseline_record or self.records_by_char.get(self.active_char, 0)
+        empty_lbl = "AGUARDANDO" if (self.auto_switch_enabled and not self.hero_chars) else "SELECIONE"
+        name_txt = (self.active_char or empty_lbl).upper()[:16]
+        has_rec = bool(self.active_char and shown_record > 0)
+        rec_lbl_txt = "·  Recorde:" if has_rec else ""
+        rec_val_txt = format_compact_damage(shown_record) if has_rec else ""
+
+        f_name = _FontCache.get("ui_bold", self._s(10, 7))
+        f_sub = _FontCache.get("ui_semi", self._s(9, 7))
+        f_val = _FontCache.get("ui_bold", self._s(9, 7))
+
+        tmp = ImageDraw.Draw(Image.new("RGBA", (4, 4), (0, 0, 0, 0)))
+        name_bb = tmp.textbbox((0, 0), name_txt, font=f_name)
+        name_w = name_bb[2] - name_bb[0]
+        rec_lbl_w = 0
+        rec_val_w = 0
+        val_gap = self._s(4, 3)
+        if has_rec:
+            rl_bb = tmp.textbbox((0, 0), rec_lbl_txt, font=f_sub)
+            rec_lbl_w = rl_bb[2] - rl_bb[0]
+            rv_bb = tmp.textbbox((0, 0), rec_val_txt, font=f_val)
+            rec_val_w = rv_bb[2] - rv_bb[0]
+
+        pad_l = self._s(11, 8)
+        pad_r = self._s(12, 8)
+        gap = self._s(6, 4)
+        dots_w = self._s(8, 6)
+        auto_pil = self._get_auto_badge_pil() if self.auto_switch_enabled else None
+        lock_w = self._s(11, 8) if self.clickthrough else 0
+
+        inner_w = dots_w + gap + name_w
+        if auto_pil is not None:
+            inner_w += auto_pil.width + gap
+        if has_rec:
+            inner_w += gap + rec_lbl_w + val_gap + rec_val_w
+        if lock_w > 0:
+            inner_w += gap + lock_w
+
+        pill_w = min(w - self.right_pad * 2, pad_l + inner_w + pad_r)
+        pill_x = max(self.right_pad, right_edge - pill_w)
+        self._last_idle_pill_x0 = pill_x
+
+        # Sombra externa suave + cápsula 100% arredondada Obsidiana & Ouro
+        rad = pill_h // 2
+        shad = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        ImageDraw.Draw(shad).rounded_rectangle(
+            (pill_x, pill_y + self._s(2, 1), pill_x + pill_w - 1, pill_y + pill_h + self._s(1, 1)),
+            radius=rad, fill=(0, 0, 0, 155)
+        )
+        shad = shad.filter(ImageFilter.GaussianBlur(radius=max(1.5, 2.6 * self.ui_scale)))
+        frame = Image.alpha_composite(frame, shad)
+
+        pill_img = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
+        ImageDraw.Draw(pill_img).rounded_rectangle(
+            (0, 0, pill_w - 1, pill_h - 1),
+            radius=rad,
+            fill=(11, 14, 21, 240),
+            outline=(150, 130, 74, 215),
+            width=1,
+        )
+        frame.alpha_composite(pill_img, (pill_x, pill_y))
+
+        cy = pill_y + pill_h // 2
+        cx = pill_x + pad_l
+        self._draw_drag_dots(frame, cx + self._s(1, 1), cy)
+        cx += dots_w + gap
+
+        if auto_pil is not None:
+            frame.alpha_composite(auto_pil, (cx, cy - auto_pil.height // 2))
+            cx += auto_pil.width + gap
+
+        self._draw_shadow_text(
+            frame, cx, cy, name_txt, f_name, MONO_COLOR_TEXT_GOLD,
+            anchor="lm", blur_shadow=0.4, shadow_alpha=170
+        )
+        cx += name_w
+
+        if has_rec:
+            cx += gap
+            self._draw_shadow_text(
+                frame, cx, cy, rec_lbl_txt, f_sub, (164, 174, 192),
+                anchor="lm", blur_shadow=0.35, shadow_alpha=155
+            )
+            cx += rec_lbl_w + val_gap
+            self._draw_shadow_text(
+                frame, cx, cy, rec_val_txt, f_val, MONO_COLOR_TEXT_MAIN,
+                anchor="lm", blur_shadow=0.35, shadow_alpha=170
+            )
+            cx += rec_val_w
+
+        if self.clickthrough:
+            cx += gap + self._s(4, 3)
+            self._draw_lock_icon(frame, cx, cy + self._s(1, 1))
+        elif self._header_hovered:
+            pill_ctrl = self._get_hover_controls_pil()
+            hx0, hy0, _pw, _ph, _dw, _gw = self._get_hover_pill_rect()
+            frame.alpha_composite(pill_ctrl, (hx0, hy0))
+
+        return frame
+
+    def _draw_micro_pill(self, frame: Image.Image, right_edge: int, y_top: int, text: str, locked: bool = False):
+        """Desenha micro-pílula discreta (nome ou Travado) no topo do modo Só Skills."""
+        f_micro = _FontCache.get("ui_bold", self._s(9, 7))
+        tmp = ImageDraw.Draw(Image.new("RGBA", (4, 4), (0, 0, 0, 0)))
+        bb = tmp.textbbox((0, 0), text, font=f_micro)
+        tw = bb[2] - bb[0]
+        ph = self._s(20, 15)
+        pad_x = self._s(8, 6)
+        gap = self._s(5, 4)
+        extra_w = self._s(10, 7) if locked else self._s(8, 6)
+        pw = pad_x * 2 + extra_w + gap + tw
+        px = max(2, right_edge - pw)
+        self._last_micro_pill_x0 = px
+
+        rad = ph // 2
+        outline_col = (236, 206, 112, 210) if locked else (108, 120, 142, 185)
+        mp = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        ImageDraw.Draw(mp).rounded_rectangle(
+            (0, 0, pw - 1, ph - 1), radius=rad,
+            fill=(11, 14, 21, 236), outline=outline_col, width=1
+        )
+        frame.alpha_composite(mp, (px, y_top))
+        cy = y_top + ph // 2
+        if locked:
+            self._draw_lock_icon(frame, px + pad_x + self._s(4, 3), cy + self._s(1, 1))
+        else:
+            self._draw_drag_dots(frame, px + pad_x + self._s(1, 1), cy)
+        self._draw_shadow_text(
+            frame, px + pad_x + extra_w + gap, cy, text, f_micro, (228, 212, 160),
+            anchor="lm", blur_shadow=0.35, shadow_alpha=170
+        )
+
     # ============================== COMPOSIÇÃO DO FRAME COMPLETO ==============================
 
     def compose_frame(self) -> Image.Image:
-        """Compõe o frame RGBA completo nas proporções exatas do vídeo (1080p escalado à tela)."""
+        """Compõe o frame RGBA completo nas proporções exatas (1080p escalado à tela)."""
         w = self.win_width
-        min_h = self.cards_start_y + self.shadow_pad
+        if self._is_idle_pill_mode():
+            h = self.idle_pill_h + (self.shadow_pad * 2)
+            return self._compose_idle_pill_frame(w, h)
+
+        origin_y = self.skills_only_top_y if self.skills_only else self.cards_start_y
+        min_h = (self.skills_only_top_y + self.idle_pill_h + self.shadow_pad) if self.skills_only else (self.cards_start_y + self.shadow_pad)
         h = max(min_h, min(int(self.cur_height), self.max_height))
         frame = Image.new("RGBA", (w, h), (0, 0, 0, 0))
 
-        origin_y = self.cards_start_y
         right_edge = w - self.right_pad
 
-        # Fontes calibradas exatamente no vídeo em 1080p e escaladas por self.ui_scale
+        # Fontes calibradas em 1080p e escaladas por self.ui_scale
         f_total = _FontCache.get("ui_bold", self._s(24, 14))
         f_turn_dmg = _FontCache.get("ui_black", self._s(11, 8))
         f_turn_sub = _FontCache.get("ui_semi", self._s(8, 6))
         f_icon_dmg = _FontCache.get("ui_bold", self._s(8, 6))
         f_icon_hit = _FontCache.get("ui_bold", self._s(7, 6))
-        f_rec_lbl = _FontCache.get("ui_bold", self._s(7, 6))
-        f_rec_val = _FontCache.get("ui_bold", self._s(14, 9))
-        f_rec_char = _FontCache.get("ui_semi", self._s(8, 6))
+        f_top_char = _FontCache.get("ui_bold", self._s(10, 7))
         f_sub_gold = _FontCache.get("ui_bold", self._s(10, 7))
         f_sub_info = _FontCache.get("ui_semi", self._s(9, 7))
         f_pct = _FontCache.get("ui_semi", self._s(9, 7))
-        f_delta = _FontCache.get("ui_bold", self._s(10, 7))
+        f_delta = _FontCache.get("ui_bold", self._s(11, 8))  # +1pt e mesma fonte ui_bold do total principal
         float_stroke = max(1, self._s(1, 1))
 
         # ---------- 1. Cards de turno (até 3 linhas: turno atual + 2 últimos) ----------
@@ -3923,36 +4196,62 @@ class MonoAccountOverlay:
         if clip_top < h:
             frame.alpha_composite(cards_layer, dest=(0, clip_top), source=(0, clip_top, w, h))
 
-        # ---------- 2. Mini-card "RECORDE A BATER" no canto superior direito ----------
-        rec_x = right_edge - self.record_box_w
-        rec_y = self.record_box_y
-        rec_pil, rec_pad = self._get_record_box_pil()
-        frame.alpha_composite(rec_pil, (rec_x - rec_pad, max(0, rec_y - rec_pad)))
-
-        shown_record = self._fight_baseline_record or self.records_by_char.get(self.active_char, 0)
-        rec_val_txt = format_thousands(shown_record) if shown_record > 0 else "—"
         empty_lbl = "AGUARDANDO" if (self.auto_switch_enabled and not self.hero_chars) else "SELECIONE"
         rec_char_txt = (self.active_char or empty_lbl).upper()[:16]
 
-        self._draw_shadow_text(
-            frame, rec_x + self.record_box_w - self._s(8, 5), rec_y + self._s(11, 7),
-            "RECORDE A BATER", f_rec_lbl, MONO_COLOR_TEXT_GOLD, anchor="rm", blur_shadow=0.45, shadow_alpha=180
-        )
-        self._draw_shadow_text(
-            frame, rec_x + self.record_box_w - self._s(8, 5), rec_y + self._s(27, 18),
-            rec_val_txt, f_rec_val, MONO_COLOR_TEXT_MAIN, anchor="rm", blur_shadow=0.45
-        )
-        self._draw_shadow_text(
-            frame, rec_x + self.record_box_w - self._s(8, 5), rec_y + self._s(43, 29),
-            rec_char_txt, f_rec_char, (228, 212, 160), anchor="rm", blur_shadow=0.45, shadow_alpha=175
-        )
+        # ---------- 2. Modo Só Skills: topo oculto (apenas micro-barra no hover ou cadeado) ----------
+        if self.skills_only:
+            micro_y = max(2, (self.skills_only_top_y - self._s(20, 15)) // 2)
+            if self.clickthrough:
+                self._draw_micro_pill(frame, right_edge, micro_y, "Travado", locked=True)
+            elif self._header_hovered:
+                self._draw_micro_pill(frame, right_edge, micro_y, rec_char_txt, locked=False)
+                pill_img = self._get_hover_controls_pil()
+                hx0, hy0, _pw, _ph, _dw, _gw = self._get_hover_pill_rect()
+                frame.alpha_composite(pill_img, (hx0, hy0))
+            return frame
 
-        # ---------- 3. Total acumulado limpo + Delta + Subtítulos + Barra fina ----------
+        # ---------- 3. Cabeçalho limpo em combate (sem caixa escura de recorde) ----------
+        shown_record = self._fight_baseline_record or self.records_by_char.get(self.active_char, 0)
         header_cx = right_edge - (self.prog_w // 2)
 
+        # Linha superior flutuante: [AUTO] + NOME DO PERSONAGEM (+ cadeado se click-through)
+        top_row_y = self._s(13, 9)
+        auto_pil = self._get_auto_badge_pil() if self.auto_switch_enabled else None
+        tmp_draw = ImageDraw.Draw(Image.new("RGBA", (4, 4), (0, 0, 0, 0)))
+        name_bb = tmp_draw.textbbox((0, 0), rec_char_txt, font=f_top_char, stroke_width=float_stroke)
+        name_w = name_bb[2] - name_bb[0]
+        row_gap = self._s(6, 4)
+        lock_w = self._s(10, 7) if self.clickthrough else 0
+        row_total_w = name_w
+        if auto_pil is not None:
+            row_total_w += auto_pil.width + row_gap
+        if lock_w > 0:
+            row_total_w += row_gap + lock_w
+
+        row_x = int(round(header_cx - row_total_w / 2.0))
+        self._last_top_row_x0 = row_x
+
+        cur_x = row_x
+        if auto_pil is not None:
+            frame.alpha_composite(auto_pil, (cur_x, top_row_y - auto_pil.height // 2))
+            cur_x += auto_pil.width + row_gap
+        self._draw_shadow_text(
+            frame, cur_x, top_row_y, rec_char_txt, f_top_char, (236, 220, 170),
+            anchor="lm", blur_shadow=0.8, shadow_alpha=215, stroke_width=float_stroke
+        )
+        cur_x += name_w
+        if self.clickthrough:
+            self._draw_lock_icon(frame, cur_x + row_gap + self._s(4, 3), top_row_y + self._s(1, 1))
+        elif self._header_hovered:
+            pill_img = self._get_hover_controls_pil()
+            hx0, hy0, _pw, _ph, _dw, _gw = self._get_hover_pill_rect()
+            frame.alpha_composite(pill_img, (hx0, hy0))
+
+        # Delta flutuante (+28.600) subindo no corredor dedicado de 26px sem encostar no cabeçalho
         if self._floating_delta_val > 0 and self._floating_delta_age < self._floating_delta_dur:
             prog_f = self._floating_delta_age / self._floating_delta_dur
-            delta_y = self.header_base_y - self._s(4, 2) - (prog_f * self._s(14, 9))
+            delta_y = self.header_base_y - self._s(3, 2) - (prog_f * self._s(13, 8))
             fade_col = _lerp_rgb((255, 234, 158), (156, 144, 108), prog_f)
             delta_sc = (0.86 + (prog_f / 0.18) * 0.24) if prog_f < 0.18 else (1.10 - ((prog_f - 0.18) / 0.82) * 0.14)
             self._draw_shadow_text(
@@ -4008,29 +4307,6 @@ class MonoAccountOverlay:
             rec_footer_txt, f_pct, (232, 224, 194), anchor="rm", blur_shadow=0.8,
             stroke_width=float_stroke
         )
-
-        # Selo discreto 'AUTO' no canto superior esquerdo do mini-card quando Modo Heróis está ligado
-        if self.auto_switch_enabled:
-            auto_pil = self._get_auto_badge_pil()
-            frame.alpha_composite(auto_pil, (rec_x + self._s(5, 3), rec_y + self._s(5, 3)))
-
-        # Indicador discreto de click-through ativo (cadeado vetorial) ou controles (⚙ / ✕) no hover
-        if self.clickthrough:
-            # Pequeno cadeado vetorial dourado (abaixo do selo AUTO se ambos estiverem ativos)
-            lx = rec_x + self._s(9, 6)
-            ly = rec_y + (self._s(26, 18) if self.auto_switch_enabled else self._s(11, 7))
-            ld = ImageDraw.Draw(frame)
-            bw_l = self._s(8, 6)
-            bh_l = self._s(6, 4)
-            arc_r = max(2, bw_l // 2 - 1)
-            ld.arc((lx - arc_r, ly - bh_l // 2 - arc_r - 1, lx + arc_r, ly - bh_l // 2 + arc_r - 1), 180, 360, fill=(236, 206, 112, 220), width=max(1, self._s(1, 1)))
-            ld.rounded_rectangle((lx - bw_l // 2, ly - bh_l // 2, lx + bw_l // 2, ly + bh_l // 2), radius=1, fill=(236, 206, 112, 220))
-        elif self._header_hovered:
-            # Controles vetoriais posicionados à esquerda do card "RECORDE A BATER" (nítidos em qualquer fonte)
-            pill_img = self._get_hover_controls_pil()
-            pill_x0 = max(2, rec_x - pill_img.width - self._s(6, 4))
-            pill_y0 = rec_y + self._s(2, 1)
-            frame.alpha_composite(pill_img, (pill_x0, pill_y0))
 
         return frame
 
