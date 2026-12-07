@@ -55,7 +55,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.6.1"
+APP_VERSION = "2.0.6.2"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
@@ -111,8 +111,64 @@ def _get_steam_library_roots():
     return roots
 
 
+def _clean_user_path(path: str) -> str:
+    cleaned = str(path or "").strip().strip('"').strip("'").strip()
+    if not cleaned:
+        return ""
+    return os.path.normpath(os.path.expandvars(cleaned))
+
+
+def resolve_wakfu_log_file(path: str):
+    """Resolve um caminho (pasta ou arquivo) para o wakfu.log principal (suporta subpasta logs/ e aspas)."""
+    cleaned = _clean_user_path(path)
+    if not cleaned:
+        return None
+    if os.path.isfile(cleaned):
+        if os.path.basename(cleaned).lower().startswith(("wakfu_chat", "wakfu_animation")):
+            sibling_main = os.path.join(os.path.dirname(cleaned), "wakfu.log")
+            if os.path.isfile(sibling_main):
+                return sibling_main
+        return cleaned
+    if os.path.isdir(cleaned):
+        search_dirs = [cleaned]
+        nested_logs = os.path.join(cleaned, "logs")
+        if os.path.isdir(nested_logs):
+            search_dirs.append(nested_logs)
+        for sdir in search_dirs:
+            main_log = os.path.join(sdir, "wakfu.log")
+            if os.path.isfile(main_log):
+                return main_log
+        for sdir in search_dirs:
+            candidates = [
+                f for f in glob.glob(os.path.join(sdir, "*.log"))
+                if not os.path.basename(f).lower().startswith(("wakfu_chat", "wakfu_animation"))
+            ]
+            if candidates:
+                return max(candidates, key=os.path.getmtime)
+    return None
+
+
+def _get_zaap2_log_candidates():
+    """Retorna pastas candidatas de logs do novo Ankama Launcher (zaap2)."""
+    cands = [
+        r"%APPDATA%\zaap2\repositories\production\wakfu\main\windows\logs\logs",
+        r"%APPDATA%\zaap2\repositories\production\wakfu\main\windows\logs",
+        r"%APPDATA%\zaap2\gamesLogs\wakfu\logs",
+    ]
+    zaap2_repos = os.path.expandvars(r"%APPDATA%\zaap2\repositories")
+    if os.path.isdir(zaap2_repos):
+        for pat in (
+            os.path.join(zaap2_repos, "*", "wakfu", "*", "*", "logs", "logs"),
+            os.path.join(zaap2_repos, "*", "wakfu", "*", "*", "logs"),
+        ):
+            for match in glob.glob(pat):
+                if os.path.isdir(match):
+                    cands.append(match)
+    return cands
+
+
 def detect_default_log_path(extra_candidates=None):
-    """Detecta automaticamente a pasta de logs do Wakfu (Ankama Launcher ou Steam)."""
+    """Detecta automaticamente a pasta de logs do Wakfu (Ankama Launcher zaap/zaap2 ou Steam)."""
     zaap_default = os.path.expandvars(r"%APPDATA%\zaap\gamesLogs\wakfu\logs")
     candidates = []
     seen = set()
@@ -120,7 +176,9 @@ def detect_default_log_path(extra_candidates=None):
     def _add_cand(p):
         if not p:
             return
-        norm = os.path.normpath(os.path.expandvars(p))
+        norm = _clean_user_path(p)
+        if not norm:
+            return
         key = norm.lower()
         if key not in seen:
             seen.add(key)
@@ -131,6 +189,8 @@ def detect_default_log_path(extra_candidates=None):
             _add_cand(p)
     else:
         _add_cand(zaap_default)
+        for z2 in _get_zaap2_log_candidates():
+            _add_cand(z2)
         _add_cand(r"%LOCALAPPDATA%\Ankama\Wakfu\game\logs")
         for steam_root in _get_steam_library_roots():
             _add_cand(os.path.join(steam_root, "steamapps", "common", "Wakfu", "game", "logs"))
@@ -144,15 +204,15 @@ def detect_default_log_path(extra_candidates=None):
             continue
         if first_existing_dir is None:
             first_existing_dir = cand
-        main_log = os.path.join(cand, "wakfu.log")
-        if os.path.isfile(main_log):
+        resolved_log = resolve_wakfu_log_file(cand)
+        if resolved_log and os.path.isfile(resolved_log):
             try:
-                mt = os.path.getmtime(main_log)
+                mt = os.path.getmtime(resolved_log)
             except OSError:
                 mt = 0.0
             if mt > best_mtime:
                 best_mtime = mt
-                best_dir = cand
+                best_dir = os.path.dirname(resolved_log)
 
     if best_dir:
         return best_dir
@@ -2482,23 +2542,7 @@ class LogTailer(threading.Thread):
             process_line(line)
 
     def _resolve_log_file(self, path: str):
-        if not path: return None
-        if os.path.isfile(path):
-            if os.path.basename(path).lower().startswith(("wakfu_chat", "wakfu_animation")):
-                sibling_main = os.path.join(os.path.dirname(path), "wakfu.log")
-                if os.path.isfile(sibling_main):
-                    return sibling_main
-            return path
-        if os.path.isdir(path):
-            main_log = os.path.join(path, "wakfu.log")
-            if os.path.isfile(main_log):
-                return main_log
-            candidates = [
-                f for f in glob.glob(os.path.join(path, "*.log"))
-                if not os.path.basename(f).lower().startswith(("wakfu_chat", "wakfu_animation"))
-            ]
-            return max(candidates, key=os.path.getmtime) if candidates else None
-        return None
+        return resolve_wakfu_log_file(path)
 
     def _fast_binary_fl_scan(self, filepath: str, max_offset: int = None):
         try:
@@ -2572,6 +2616,18 @@ class LogTailer(threading.Thread):
                     self._line_buffer = b""
                     self._is_first_open = True
                     self._reparse_requested.clear()
+
+                if self._file_obj is not None and self._current_file_path:
+                    desired_file = self._resolve_log_file(configured_path)
+                    if desired_file and os.path.abspath(desired_file).lower() != os.path.abspath(self._current_file_path).lower():
+                        try: self._file_obj.close()
+                        except Exception: pass
+                        self._file_obj = None
+                        self._current_file_path = None
+                        self._file_id = None
+                        self._byte_offset = 0
+                        self._line_buffer = b""
+                        self._is_first_open = True
 
                 if self._file_obj is None:
                     target_file = self._resolve_log_file(configured_path)
@@ -3601,8 +3657,28 @@ del "%~f0" > NUL 2>&1
                     if isinstance(v, (int, float)) and int(v) > 0
                 }
             if "log_path" in data:
-                saved_log_path = str(data["log_path"] or "").strip()
-                if saved_log_path and (os.path.exists(saved_log_path) or not os.path.exists(DEFAULT_LOG_PATH)):
+                saved_log_path = _clean_user_path(data["log_path"])
+                saved_log_file = resolve_wakfu_log_file(saved_log_path)
+                default_log_file = resolve_wakfu_log_file(DEFAULT_LOG_PATH)
+                use_saved = False
+                if saved_log_file and os.path.isfile(saved_log_file):
+                    use_saved = True
+                    # Se o caminho salvo for a pasta antiga do launcher (zaap) e houver um log mais recente
+                    # em outra instalação detectada (ex.: zaap2 ou Steam), migra automaticamente.
+                    old_zaap_dir = os.path.normpath(os.path.expandvars(r"%APPDATA%\zaap\gamesLogs\wakfu\logs")).lower()
+                    if (
+                        saved_log_path.lower() == old_zaap_dir
+                        and default_log_file
+                        and os.path.abspath(default_log_file).lower() != os.path.abspath(saved_log_file).lower()
+                    ):
+                        try:
+                            if os.path.getmtime(default_log_file) > os.path.getmtime(saved_log_file):
+                                use_saved = False
+                        except OSError:
+                            pass
+                elif saved_log_path and not default_log_file and os.path.exists(saved_log_path):
+                    use_saved = True
+                if use_saved:
                     self.log_path_var.set(saved_log_path)
             if "hotkey" in data: self.hotkey_var.set(data["hotkey"])
             if "dashboard_hotkey" in data: self.dashboard_hotkey_var.set(data["dashboard_hotkey"])
@@ -4418,7 +4494,7 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_6_1")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_6_2")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

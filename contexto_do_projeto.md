@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v2.0.6.0`)
+# Dossiê Técnico — Wakfu Damage Meter (`v2.0.6.2`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.6.0`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.6.2`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -40,7 +40,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Auto-Updater 100% silencioso sem janela de CMD e orquestração do Modo Foco, Configurações, Atualização e Dashboard `--dashboard`). `APP_VERSION = "2.0.6.0"`. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Auto-Updater 100% silencioso sem janela de CMD e orquestração do Modo Foco, Configurações, Atualização e Dashboard `--dashboard`). `APP_VERSION = "2.0.6.2"`. |
 | `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager` (bordas com brilho dourado luminoso), `_FontCache` (`ui_black`/`ui_bold`/`ui_semi`/`ui_reg`), `VerticalPartyRailOverlay` (aba vertical flutuante de equipe com fundo 0%, contorno 1px nos textos) e `MonoAccountOverlay` (fundo Obsidiana real nos cards, total em destaque `166.200` com ponto + brilho dourado + sombra destacada, total do turno em `Segoe UI Black` limpo sem brilho, tags `T1`/`T2`/`T3` compactas `18×13`, `1 alvo` em semibold prata, danos das magias com 1 casa decimal entre `10K` e `99.9K` e animações de cast 50 FPS / 0% CPU em repouso). **Zero** lógica de leitura de log ou parsing. |
 | `janela_atualizacao.py` | Módulo isolado da janela de atualização automática 100% arredondada no estilo Obsidiana & Ouro (Pillow 4× anti-serrilhado, botões e pílulas arredondados com destaque luminoso, 5 estados: `available`, `downloading`, `extracting`, `applying`, `error`, e barras conectoras progressivas `Baixar ━━━ Extrair ━━━ Aplicar` em dourado → verde esmeralda). |
 | `janela_configuracoes.py` | Módulo isolado da janela de Configurações Minimalista Clean (`884×692`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, layout em 2 colunas sem caixas aninhadas, controle segmentado, switches em pílula, sliders dourados adaptativos `75%–150%` passo `5%`, chips de Heróis, listas recuadas com scrollbar discreta e captura interativa de atalho). |
@@ -130,9 +130,9 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 ## 5. Pendências Atuais e Exatamente Onde Paramos
 
-### Estado Atual (`v2.0.6.1` — publicado em `main` e `develop`)
-* **Versão atual em produção (`main` / tag `v2.0.6.1`):**
-  * **Auto-detecção de log (Ankama Launcher + Steam) (`Wakfu Damage Meter.py`):** `detect_default_log_path()` descobre automaticamente tanto `%APPDATA%\zaap\gamesLogs\wakfu\logs` quanto bibliotecas do Steam (via Registro + `libraryfolders.vdf`), escolhendo o `wakfu.log` mais recente e se recuperando automaticamente se um caminho salvo anteriormente não existir mais.
+### Estado Atual (`v2.0.6.2` — pronto para publicação)
+* **Versão atual (`v2.0.6.2`):**
+  * **Auto-detecção de log (Ankama Launcher `zaap` + `zaap2` + Steam) (`Wakfu Damage Meter.py` + `janela_configuracoes.py`):** `detect_default_log_path()` descobre automaticamente `%APPDATA%\zaap\gamesLogs\wakfu\logs`, o novo `%APPDATA%\zaap2\repositories\...\wakfu\...\logs\logs` e bibliotecas do Steam (via Registro + `libraryfolders.vdf`), escolhendo o `wakfu.log` mais recente e migrando automaticamente caso o `zaap` antigo esteja desatualizado; `resolve_wakfu_log_file()` limpa aspas/espaços e desce para subpasta `logs\`; nas Configurações o campo salva/reparseia também em `<FocusOut>` e ao fechar, com indicador visual **`✓ wakfu.log encontrado`**.
   * **Janela de Configurações (`janela_configuracoes.py`):** `WIN_H` ajustado para `848px` (zero corte vertical na coluna esquerda / campo do log).
   * **Dashboard Pós-Combate (`dashboard_combates.py`):** gráfico *Evolução por turno* ampliado em 2 linhas de cabeçalho, janela deslizante de **6 turnos** com navegação `« ‹ T#–T# › »` (histórico completo preservado e modo **Acumulado** somando desde o Turno 1), legenda amarela exibindo **`Dano`**, visibilidade de métricas salva **por personagem** (`wdm_chart_vis_by_char`) com **Equipe** desmarcada por padrão, e rótulos dinâmicos destacando turno a turno a métrica visível de maior valor (ideal para suportes).
   * **Janela de Atualização (`janela_atualizacao.py`) + Updater silencioso (`Wakfu Damage Meter.py`):** visual 100% arredondado Obsidiana & Ouro em Pillow 4× com barras conectoras dourado→esmeralda entre etapas, e execução de `atualizador_ninja.bat` totalmente oculta (zero janela de CMD).
