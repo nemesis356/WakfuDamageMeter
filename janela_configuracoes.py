@@ -1391,6 +1391,11 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     mono_char_var = tk.StringVar(value=app.mono_target_char)
     mono_auto_var = tk.BooleanVar(value=bool(app.mono_auto_switch))
     mono_skills_only_var = tk.BooleanVar(value=bool(getattr(app, "mono_skills_only", False)))
+    classic_turn_cards_var = tk.BooleanVar(value=bool(getattr(app, "classic_turn_cards_enabled", False)))
+    _raw_ct_layout = str(getattr(app, "classic_turn_cards_layout", "grouped") or "grouped").strip().lower()
+    classic_turn_layout_var = tk.StringVar(
+        value=_raw_ct_layout if _raw_ct_layout in ("grouped", "split", "current_only") else "grouped"
+    )
     app._settings_mono_char_var = mono_char_var
 
     # ==================== GEOMETRIA BARRA LATERAL + PAINEL DE CONTEÚDO ====================
@@ -1631,13 +1636,150 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
 
     tk.Frame(tab_ex, bg=DIVIDER, height=1).pack(fill="x", pady=(0, 14))
 
+    exibicao_mode_slot = tk.Frame(tab_ex, bg=BG_SHELL)
+    exibicao_mode_slot.pack(fill="both", expand=True)
+
+    # --- Opções do Modo Padrão (Equipe) ---
+    classic_ex_frame = tk.Frame(exibicao_mode_slot, bg=BG_SHELL)
+    cls_tc_card_wrap = RoundedCard(
+        classic_ex_frame, width=content_w, radius=12,
+        fill=BG_WELL, outline=DIVIDER, bg_parent=BG_SHELL, padx=16, pady=15
+    )
+    cls_tc_card_wrap.pack(fill="x")
+    cls_tc_card = cls_tc_card_wrap.inner
+
+    cls_tc_hdr = tk.Frame(cls_tc_card, bg=BG_WELL)
+    cls_tc_hdr.pack(fill="x")
+    cls_tc_txt = tk.Frame(cls_tc_hdr, bg=BG_WELL)
+    cls_tc_txt.pack(side="left", fill="x", expand=True, padx=(0, 12))
+    tk.Label(
+        cls_tc_txt, text="Cards de 2 turnos (Skills)",
+        bg=BG_WELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w"
+    ).pack(fill="x")
+    cls_tc_desc_lbl = tk.Label(
+        cls_tc_txt, text="Exibe o turno atual e o anterior em uma 2ª janela independente.",
+        bg=BG_WELL, fg=TXT_MUTED, font=FONT_SM, anchor="w", justify="left", wraplength=content_w - 110
+    )
+    cls_tc_desc_lbl.pack(fill="x", pady=(2, 0))
+
+    def _on_classic_turn_cards_toggle():
+        cb = getattr(app, "_on_classic_turn_cards_changed", None)
+        if callable(cb):
+            cb(bool(classic_turn_cards_var.get()))
+        _update_mono_char_ui()
+
+    cls_tc_switch = ToggleSwitch(
+        cls_tc_hdr, classic_turn_cards_var, command=_on_classic_turn_cards_toggle, bg_parent=BG_WELL
+    )
+    cls_tc_switch.pack(side="right", pady=2)
+
+    tk.Frame(cls_tc_card, bg=DIVIDER, height=1).pack(fill="x", pady=(12, 10))
+
+    cls_layout_lbl = tk.Label(
+        cls_tc_card, text="Exibição e posicionamento dos cards",
+        bg=BG_WELL, fg=TXT_PRI, font=FONT_SM, anchor="w"
+    )
+    cls_layout_lbl.pack(fill="x", pady=(0, 6))
+
+    _seg_w = content_w - 36
+    _seg_h = 34
+    cls_layout_cnv = tk.Canvas(
+        cls_tc_card, width=_seg_w, height=_seg_h, bg=BG_WELL, highlightthickness=0, bd=0
+    )
+    cls_layout_cnv.pack(anchor="w", pady=(0, 10))
+    _cls_layout_state = {"hover": -1, "enabled": bool(classic_turn_cards_var.get())}
+    _cls_layout_opts = (
+        ("current_only", "Só turno atual"),
+        ("grouped", "2 turnos juntos"),
+        ("split", "2 turnos separados"),
+    )
+
+    def _draw_cls_layout_seg():
+        cls_layout_cnv.delete("all")
+        en = _cls_layout_state["enabled"]
+        cur = classic_turn_layout_var.get()
+        pad = 3
+        n_opts = len(_cls_layout_opts)
+        seg_step = (_seg_w - pad * 2) / float(n_opts)
+        _draw_rounded_rect_canvas(
+            cls_layout_cnv, 1, 1, _seg_w - 1, _seg_h - 1, 9,
+            fill=BG_SURFACE if en else "#141822", outline=BORDER_INPUT if en else DIVIDER
+        )
+        for idx, (val, lbl) in enumerate(_cls_layout_opts):
+            x0 = int(round(pad + idx * seg_step))
+            x1 = (_seg_w - pad) if idx == (n_opts - 1) else int(round(pad + (idx + 1) * seg_step)) - 2
+            active = (cur == val)
+            hov = (en and _cls_layout_state["hover"] == idx)
+            if active:
+                fill_c = "#282214" if en else "#1b1d24"
+                out_c = GOLD if en else DIVIDER
+                txt_c = GOLD if en else TXT_DISABLED
+            else:
+                fill_c = BG_SURFACE_HOVER if hov else ""
+                out_c = ""
+                txt_c = TXT_PRI if (en and hov) else (TXT_SEC if en else TXT_DISABLED)
+            if fill_c:
+                _draw_rounded_rect_canvas(cls_layout_cnv, x0, pad, x1, _seg_h - pad, 6, fill=fill_c, outline=out_c)
+            cls_layout_cnv.create_text(
+                (x0 + x1) // 2, _seg_h // 2,
+                text=lbl, fill=txt_c, font=FONT_XS, anchor="center"
+            )
+        cls_layout_cnv.config(cursor="hand2" if en else "")
+
+    def _cls_layout_idx_from_x(x: float) -> int:
+        n_opts = len(_cls_layout_opts)
+        return max(0, min(n_opts - 1, int(x * n_opts // max(1, _seg_w))))
+
+    def _on_cls_layout_click(ev):
+        if not _cls_layout_state["enabled"]:
+            return
+        idx = _cls_layout_idx_from_x(ev.x)
+        new_val = _cls_layout_opts[idx][0]
+        if classic_turn_layout_var.get() != new_val:
+            classic_turn_layout_var.set(new_val)
+            cb = getattr(app, "_on_classic_turn_cards_layout_changed", None)
+            if callable(cb):
+                cb(new_val)
+        _draw_cls_layout_seg()
+
+    def _on_cls_layout_motion(ev):
+        if not _cls_layout_state["enabled"]:
+            return
+        idx = _cls_layout_idx_from_x(ev.x)
+        if _cls_layout_state["hover"] != idx:
+            _cls_layout_state["hover"] = idx
+            _draw_cls_layout_seg()
+
+    def _on_cls_layout_leave(_ev):
+        if _cls_layout_state["hover"] != -1:
+            _cls_layout_state["hover"] = -1
+            _draw_cls_layout_seg()
+
+    cls_layout_cnv.bind("<Button-1>", _on_cls_layout_click)
+    cls_layout_cnv.bind("<Motion>", _on_cls_layout_motion)
+    cls_layout_cnv.bind("<Leave>", _on_cls_layout_leave)
+
+    tk.Label(
+        cls_tc_card,
+        text="• Visual 100% limpo acima dos cards (apenas +dano flutuante ao usar skill).",
+        bg=BG_WELL, fg=TXT_SEC, font=FONT_XS, anchor="w", justify="left", wraplength=content_w - 40
+    ).pack(fill="x")
+    tk.Label(
+        cls_tc_card,
+        text="• 100% invisível fora de combate. Enquanto esta janela estiver aberta, arraste os cards para posicionar.",
+        bg=BG_WELL, fg=TXT_SEC, font=FONT_XS, anchor="w", justify="left", wraplength=content_w - 40
+    ).pack(fill="x", pady=(4, 0))
+
+    # --- Opções do Modo Foco (Solo / Heróis) ---
+    mono_ex_frame = tk.Frame(exibicao_mode_slot, bg=BG_SHELL)
+
     mono_char_lbl = tk.Label(
-        tab_ex, text="Personagem inicial ou inspeção manual",
+        mono_ex_frame, text="Personagem inicial ou inspeção manual",
         bg=BG_SHELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w"
     )
     mono_char_lbl.pack(fill="x", pady=(0, 6))
 
-    mono_input_row = tk.Frame(tab_ex, bg=BG_SHELL)
+    mono_input_row = tk.Frame(mono_ex_frame, bg=BG_SHELL)
     mono_input_row.pack(fill="x")
 
     mono_input = RoundedInput(
@@ -1662,7 +1804,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     mono_save_btn.pack(side="left", padx=(6, 0))
 
     # Troca automática por turno (Heróis)
-    auto_hdr = tk.Frame(tab_ex, bg=BG_SHELL)
+    auto_hdr = tk.Frame(mono_ex_frame, bg=BG_SHELL)
     auto_hdr.pack(fill="x", pady=(16, 4))
 
     auto_txt_box = tk.Frame(auto_hdr, bg=BG_SHELL)
@@ -1684,7 +1826,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     auto_switch = ToggleSwitch(auto_hdr, mono_auto_var, command=_on_mono_auto_toggle)
     auto_switch.pack(side="right", pady=2)
 
-    heroes_box = tk.Frame(tab_ex, bg=BG_SHELL, height=64)
+    heroes_box = tk.Frame(mono_ex_frame, bg=BG_SHELL, height=64)
     heroes_box.pack(fill="x", pady=(4, 0))
     heroes_box.pack_propagate(False)
 
@@ -1843,8 +1985,8 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         add_chip.pack(side="left")
 
     # Modo Só Skills
-    tk.Frame(tab_ex, bg=DIVIDER, height=1).pack(fill="x", pady=(10, 12))
-    sk_only_hdr = tk.Frame(tab_ex, bg=BG_SHELL)
+    tk.Frame(mono_ex_frame, bg=DIVIDER, height=1).pack(fill="x", pady=(10, 12))
+    sk_only_hdr = tk.Frame(mono_ex_frame, bg=BG_SHELL)
     sk_only_hdr.pack(fill="x")
 
     sk_only_txt = tk.Frame(sk_only_hdr, bg=BG_SHELL)
@@ -1880,6 +2022,9 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     classic_scale_var = getattr(app, "classic_scale_var", None)
     if classic_scale_var is None:
         classic_scale_var = tk.IntVar(value=int(getattr(app, "classic_scale_percent", 100)))
+    classic_turns_scale_var = getattr(app, "classic_turns_scale_var", None)
+    if classic_turns_scale_var is None:
+        classic_turns_scale_var = tk.IntVar(value=int(getattr(app, "classic_turns_scale_percent", 100)))
 
     mono_header_scale_var = getattr(app, "mono_header_scale_var", None)
     if mono_header_scale_var is None:
@@ -1950,7 +2095,49 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         cls_card, classic_scale_var, command=_on_classic_scale_slider,
         width=inner_sl_w, bg_parent=BG_WELL, min_val=75, max_val=150, step=5, default_mark=100
     )
-    classic_scale_slider.pack(anchor="w", pady=(5, 2))
+    classic_scale_slider.pack(anchor="w", pady=(5, 10))
+
+    tk.Frame(cls_card, bg=DIVIDER, height=1).pack(fill="x", pady=(2, 12))
+
+    cts_hdr = tk.Frame(cls_card, bg=BG_WELL)
+    cts_hdr.pack(fill="x")
+    tk.Label(cts_hdr, text="Tamanho dos Cards de 2 turnos (75% a 150%)", bg=BG_WELL, fg=TXT_PRI, font=FONT_BODY_SB, anchor="w").pack(side="left")
+    classic_turns_scale_val_lbl = tk.Label(cts_hdr, text=f"{int(classic_turns_scale_var.get())}%", bg=BG_WELL, fg=GOLD, font=FONT_BODY_SB, anchor="e")
+    classic_turns_scale_val_lbl.pack(side="right")
+
+    def _on_classic_turns_scale_slider(val: int):
+        classic_turns_scale_val_lbl.config(text=f"{int(val)}%")
+        _schedule_slider_cb("classic_turns", getattr(app, "_on_classic_turns_scale_changed", None), val)
+
+    classic_turns_scale_slider = GoldenSlider(
+        cls_card, classic_turns_scale_var, command=_on_classic_turns_scale_slider,
+        width=inner_sl_w, bg_parent=BG_WELL, min_val=75, max_val=150, step=5, default_mark=100
+    )
+    classic_turns_scale_slider.pack(anchor="w", pady=(5, 2))
+    classic_turns_scale_hint_lbl = tk.Label(
+        cls_card,
+        text="Ative 'Cards de 2 turnos (Skills)' na aba Exibição para exibir e posicionar.",
+        bg=BG_WELL, fg=TXT_MUTED, font=FONT_XS, anchor="w"
+    )
+    classic_turns_scale_hint_lbl.pack(fill="x")
+
+    def _on_reset_classic_scales():
+        fn = getattr(app, "_reset_classic_scales", None)
+        if callable(fn):
+            fn()
+        else:
+            classic_scale_var.set(100)
+            classic_turns_scale_var.set(100)
+        _update_mono_char_ui()
+
+    cls_reset_row = tk.Frame(classic_sliders_frame, bg=BG_SHELL)
+    cls_reset_row.pack(fill="x", pady=(10, 0))
+    RoundedButton(
+        cls_reset_row, text="Restaurar 100%", command=_on_reset_classic_scales,
+        width=126, height=30, radius=8,
+        bg_parent=BG_SHELL, fill=BG_SURFACE, hover_fill=BG_SURFACE_HOVER,
+        fg=TXT_PRI, outline=BORDER_INPUT, hover_outline=GOLD
+    ).pack(side="right")
 
     # --- Container Modo Foco (RoundedCard 12px 4x anti-aliased com 3 escalas independentes) ---
     mono_sliders_frame = tk.Frame(sliders_slot, bg=BG_SHELL)
@@ -2495,6 +2682,9 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         sk_only_switch.sync()
 
         if is_mono:
+            classic_ex_frame.pack_forget()
+            if mono_ex_frame.winfo_manager() != "pack":
+                mono_ex_frame.pack(fill="both", expand=True)
             mode_desc_lbl.config(text="Exibe ícones por turno, recorde pessoal e opacidade automática em luta.")
             mono_char_lbl.config(
                 text="Personagem inicial ou inspeção manual" if is_auto else "Personagem monitorado (obrigatório)",
@@ -2509,11 +2699,22 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
                 fg=GREEN_TXT if bool(mono_skills_only_var.get()) else TXT_MUTED,
             )
         else:
+            mono_ex_frame.pack_forget()
+            if classic_ex_frame.winfo_manager() != "pack":
+                classic_ex_frame.pack(fill="both", expand=True)
             mode_desc_lbl.config(text="Mostra até 6 aliados em barras de equipe, MVP e aba Detalhes.")
-            mono_char_lbl.config(text="Personagem monitorado (exclusivo do Modo Foco)", fg=TXT_DISABLED)
-            auto_title_lbl.config(fg=TXT_DISABLED)
-            sk_only_title_lbl.config(fg=TXT_DISABLED)
-            sk_only_desc_lbl.config(text="Disponível no Modo Foco", fg=TXT_DISABLED)
+            cls_tc_on = bool(classic_turn_cards_var.get())
+            cls_tc_switch.set_enabled(True)
+            cls_tc_switch.sync()
+            _cls_layout_state["enabled"] = cls_tc_on
+            cls_layout_lbl.config(fg=TXT_PRI if cls_tc_on else TXT_DISABLED)
+            _draw_cls_layout_seg()
+            cls_tc_desc_lbl.config(
+                text="Ativo · cards de skills independentes (visível em luta ou com Configurações aberta)."
+                if cls_tc_on
+                else "Exibe o turno atual e o anterior sem cabeçalho grande.",
+                fg=GREEN_TXT if cls_tc_on else TXT_MUTED,
+            )
 
         mono_input.set_enabled(is_mono)
         mono_pick_btn.set_enabled(is_mono)
@@ -2546,6 +2747,16 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
             classic_scale_var.set(int(getattr(app, "classic_scale_percent", 100)))
             classic_scale_val_lbl.config(text=f"{int(classic_scale_var.get())}%")
             classic_scale_slider.sync()
+            classic_turns_scale_var.set(int(getattr(app, "classic_turns_scale_percent", 100)))
+            classic_turns_scale_val_lbl.config(text=f"{int(classic_turns_scale_var.get())}%")
+            classic_turns_scale_slider.sync()
+            cls_tc_active = bool(classic_turn_cards_var.get())
+            classic_turns_scale_hint_lbl.config(
+                text="Prévia ao vivo ativa na tela — arraste os cards para posicionar."
+                if cls_tc_active
+                else "Ative 'Cards de 2 turnos (Skills)' na aba Exibição para exibir e posicionar.",
+                fg=GREEN_TXT if cls_tc_active else TXT_MUTED,
+            )
 
     def _sync_settings_mode_external(new_mode: str):
         if display_mode_var.get() != new_mode:
@@ -2568,6 +2779,12 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
             _close_mono_dropdown()
             app._settings_sync_mode_fn = None
             app._settings_sync_mono_heroes_fn = None
+            vis_cb = getattr(app, "_on_settings_visibility_changed", None)
+            if callable(vis_cb):
+                try:
+                    vis_cb(False)
+                except Exception:
+                    pass
 
     tw.bind("<Destroy>", _on_settings_destroy)
     tw.bind("<Escape>", lambda _e: None if capture_state["target"] else _close_settings())
@@ -2577,6 +2794,12 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
     _refresh_log_status()
     _update_mono_char_ui()
     refresh_comp_list()
+    _vis_open_cb = getattr(app, "_on_settings_visibility_changed", None)
+    if callable(_vis_open_cb):
+        try:
+            _vis_open_cb(True)
+        except Exception:
+            pass
 
     tw.update_idletasks()
     app._set_taskbar_visibility(tw, show=False)
