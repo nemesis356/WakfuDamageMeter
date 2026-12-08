@@ -1,6 +1,14 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.8.0`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.8.1`).
+
+## [2.0.8.1] - 2026-12-08
+
+### Melhorado
+* **Ícones vetoriais 4× no menu de botão direito do Modo Foco (`modo_monoconta.py`):** substituídos todos os glifos Unicode serrilhados do menu de contexto por ícones vetoriais desenhados em Pillow com supersampling 4× (`LANCZOS`) e cache em memória (incluindo ícone de barras douradas para **Dashboard**).
+* **Opacidade mínima de `0%` no Modo Padrão (`Wakfu Damage Meter.py` + `janela_configuracoes.py`):** o slider *Opacidade do fundo (Modo Padrão)* agora vai de **`0%` a `100%`**, permitindo deixar o fundo da barra e do painel Detalhes 100% transparente.
+
+---
 
 ## [2.0.8.0] - 2026-12-08
 
