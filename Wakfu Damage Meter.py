@@ -31,10 +31,11 @@ import keyboard
 from PIL import Image, ImageDraw, ImageTk, ImageOps
 
 try:
-    from modo_monoconta import MonoAccountOverlay
+    from modo_monoconta import MonoAccountOverlay, ClassicTurnCardsOverlay
     HAS_MONOCONTA = True
 except Exception:
     MonoAccountOverlay = None
+    ClassicTurnCardsOverlay = None
     HAS_MONOCONTA = False
 
 from janela_configuracoes import open_settings_window
@@ -55,7 +56,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.7.2"
+APP_VERSION = "2.0.8.0"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
@@ -2778,6 +2779,13 @@ class OverlayApp:
         self.mono_party_rail_x = None
         self.mono_party_rail_y = None
         self.classic_scale_percent = 100
+        self.classic_turn_cards_enabled = False
+        self.classic_turn_cards_layout = "grouped"
+        self.classic_turns_x = None
+        self.classic_turns_y = None
+        self.classic_turn2_x = None
+        self.classic_turn2_y = None
+        self.classic_turns_scale_percent = 100
         self.mono_scale_percent = 100
         self.mono_header_scale_percent = 100
         self.mono_cards_scale_percent = 100
@@ -2787,6 +2795,7 @@ class OverlayApp:
         self.mono_y = None
         self.mono_records = {}
         self.mono_overlay = None
+        self.classic_turns_overlay = None
 
         self._sync_windows(self.app_x, self.app_y)
 
@@ -2831,6 +2840,7 @@ class OverlayApp:
         self.classic_opacity_percent = 10
         self.opacity_var = tk.IntVar(value=10)
         self.classic_scale_var = tk.IntVar(value=100)
+        self.classic_turns_scale_var = tk.IntVar(value=100)
         self.mono_scale_var = tk.IntVar(value=100)
         self.mono_header_scale_var = tk.IntVar(value=100)
         self.mono_cards_scale_var = tk.IntVar(value=100)
@@ -2888,6 +2898,27 @@ class OverlayApp:
                 initial_party_rail_scale_percent=self.mono_party_rail_scale_percent
             )
             self.mono_overlay.set_target_char(self.mono_target_char)
+
+        if HAS_MONOCONTA and ClassicTurnCardsOverlay is not None:
+            shared_icons = self.mono_overlay.icon_manager if self.mono_overlay is not None else None
+            self.classic_turns_overlay = ClassicTurnCardsOverlay(
+                root=self.root,
+                base_dir=BASE_DIR,
+                resource_resolver=self._resource_path,
+                get_top_hwnd=self._get_top_hwnd,
+                set_taskbar_visibility=self._set_taskbar_visibility,
+                on_position_changed=self._on_classic_turns_position_changed,
+                on_prev_position_changed=self._on_classic_turn2_position_changed,
+                on_quit=self._quit_app,
+                icon_manager=shared_icons,
+                initial_x=self.classic_turns_x,
+                initial_y=self.classic_turns_y,
+                initial_prev_x=self.classic_turn2_x,
+                initial_prev_y=self.classic_turn2_y,
+                initial_layout_mode=self.classic_turn_cards_layout,
+                initial_scale_percent=self.classic_turns_scale_percent,
+                initial_enabled=self.classic_turn_cards_enabled,
+            )
 
         self.hotkey_manager = CustomHotkeyManager(callback=self._request_clickthrough_toggle)
         self.hotkey_manager.update_hotkey(self.hotkey_var.get())
@@ -3099,6 +3130,73 @@ class OverlayApp:
             self._update_bar(self.state.snapshot())
         self._save_config()
 
+    def _on_classic_turn_cards_changed(self, enabled: bool):
+        flag = bool(enabled)
+        self.classic_turn_cards_enabled = flag
+        if self.classic_turns_overlay is not None:
+            self.classic_turns_overlay.set_enabled(flag)
+            if self.display_mode != "monoconta":
+                snap_now = self.state.snapshot()
+                self.classic_turns_overlay.update_from_snapshot(snap_now, active_roster_fn=self._get_active_roster)
+        self._last_fast_ui_key = None
+        self._save_config()
+
+    def _on_classic_turns_position_changed(self, x: int, y: int):
+        self.classic_turns_x = int(x)
+        self.classic_turns_y = int(y)
+        self._save_config()
+
+    def _on_classic_turn2_position_changed(self, x: int, y: int):
+        self.classic_turn2_x = int(x)
+        self.classic_turn2_y = int(y)
+        self._save_config()
+
+    def _on_classic_turn_cards_layout_changed(self, layout: str):
+        raw = str(layout or "grouped").strip().lower()
+        norm = raw if raw in ("grouped", "split", "current_only") else "grouped"
+        if norm == self.classic_turn_cards_layout:
+            return
+        self.classic_turn_cards_layout = norm
+        if self.classic_turns_overlay is not None:
+            self.classic_turns_overlay.set_layout_mode(norm)
+        self._last_fast_ui_key = None
+        self._save_config()
+
+    def _on_classic_turns_scale_changed(self, value):
+        pct = self._clamp_scale_percent(value)
+        self.classic_turns_scale_var.set(pct)
+        if pct == self.classic_turns_scale_percent:
+            return
+        self.classic_turns_scale_percent = pct
+        if self.classic_turns_overlay is not None:
+            self.classic_turns_overlay.set_scale_percent(pct)
+        self._save_config()
+
+    def _reset_classic_scales(self):
+        self.classic_scale_percent = 100
+        self.classic_turns_scale_percent = 100
+        self.classic_scale_var.set(100)
+        self.classic_turns_scale_var.set(100)
+        self._rebuild_classic_scale_assets()
+        self._redraw_classic_static_header()
+        self._sync_windows(self.app_x, self.app_y)
+        self._apply_window_region()
+        self._last_state_hash = None
+        self._last_fast_ui_key = None
+        if self.display_mode != "monoconta":
+            self._update_bar(self.state.snapshot())
+        if self.classic_turns_overlay is not None:
+            self.classic_turns_overlay.set_scale_percent(100)
+        self._save_config()
+
+    def _on_settings_visibility_changed(self, is_open: bool):
+        if self.classic_turns_overlay is not None:
+            self.classic_turns_overlay.set_settings_open(bool(is_open))
+            if self.display_mode != "monoconta":
+                snap_now = self.state.snapshot()
+                self.classic_turns_overlay.update_from_snapshot(snap_now, active_roster_fn=self._get_active_roster)
+        self._last_fast_ui_key = None
+
     def _on_mono_scale_changed(self, value):
         pct = self._clamp_scale_percent(value)
         self.mono_scale_var.set(pct)
@@ -3190,6 +3288,8 @@ class OverlayApp:
 
     def _apply_display_mode(self):
         if self.display_mode == "monoconta" and self.mono_overlay is not None:
+            if self.classic_turns_overlay is not None:
+                self.classic_turns_overlay.set_parent_classic_active(False)
             self.opacity_var.set(100)
             self.bg_window.withdraw()
             self.root.withdraw()
@@ -3220,6 +3320,13 @@ class OverlayApp:
                 self.details_root.deiconify()
             self._sync_windows()
             self._apply_window_region()
+            if self.classic_turns_overlay is not None:
+                self.classic_turns_overlay.set_layout_mode(self.classic_turn_cards_layout)
+                self.classic_turns_overlay.set_enabled(self.classic_turn_cards_enabled)
+                self.classic_turns_overlay.set_clickthrough(self.clickthrough)
+                self.classic_turns_overlay.set_parent_classic_active(True)
+                snap = self.state.snapshot()
+                self.classic_turns_overlay.update_from_snapshot(snap, active_roster_fn=self._get_active_roster)
             self._last_state_hash = None
             self._last_fast_ui_key = None
 
@@ -3308,6 +3415,11 @@ class OverlayApp:
         if self.mono_overlay is not None:
             try:
                 self.mono_overlay.set_topmost(flag)
+            except Exception:
+                pass
+        if self.classic_turns_overlay is not None:
+            try:
+                self.classic_turns_overlay.set_topmost(flag)
             except Exception:
                 pass
 
@@ -3735,12 +3847,21 @@ del "%~f0" > NUL 2>&1
             self.classic_opacity_percent = max(10, min(100, int(data.get("opacity_percent", 10))))
             self.opacity_var.set(100 if self.display_mode == "monoconta" else self.classic_opacity_percent)
             self.classic_scale_percent = self._clamp_scale_percent(data.get("classic_scale_percent", 100))
+            self.classic_turn_cards_enabled = bool(data.get("classic_turn_cards_enabled", False))
+            raw_ct_layout = str(data.get("classic_turn_cards_layout", "grouped") or "grouped").strip().lower()
+            self.classic_turn_cards_layout = raw_ct_layout if raw_ct_layout in ("grouped", "split", "current_only") else "grouped"
+            self.classic_turns_x = data.get("classic_turns_x") if isinstance(data.get("classic_turns_x"), int) else None
+            self.classic_turns_y = data.get("classic_turns_y") if isinstance(data.get("classic_turns_y"), int) else None
+            self.classic_turn2_x = data.get("classic_turn2_x") if isinstance(data.get("classic_turn2_x"), int) else None
+            self.classic_turn2_y = data.get("classic_turn2_y") if isinstance(data.get("classic_turn2_y"), int) else None
+            self.classic_turns_scale_percent = self._clamp_scale_percent(data.get("classic_turns_scale_percent", 100))
             legacy_mono_scale = self._clamp_scale_percent(data.get("mono_scale_percent", 100))
             self.mono_header_scale_percent = self._clamp_scale_percent(data.get("mono_header_scale_percent", legacy_mono_scale))
             self.mono_cards_scale_percent = self._clamp_scale_percent(data.get("mono_cards_scale_percent", legacy_mono_scale))
             self.mono_scale_percent = self.mono_header_scale_percent
             self.mono_party_rail_scale_percent = self._clamp_scale_percent(data.get("mono_party_rail_scale_percent", 100))
             self.classic_scale_var.set(self.classic_scale_percent)
+            self.classic_turns_scale_var.set(self.classic_turns_scale_percent)
             self.mono_scale_var.set(self.mono_scale_percent)
             self.mono_header_scale_var.set(self.mono_header_scale_percent)
             self.mono_cards_scale_var.set(self.mono_cards_scale_percent)
@@ -3786,6 +3907,13 @@ del "%~f0" > NUL 2>&1
                 "mono_records": dict(sorted(self.mono_records.items())),
                 "opacity_percent": int(self.classic_opacity_percent),
                 "classic_scale_percent": int(self.classic_scale_percent),
+                "classic_turn_cards_enabled": bool(self.classic_turn_cards_enabled),
+                "classic_turn_cards_layout": self.classic_turn_cards_layout,
+                "classic_turns_x": self.classic_turns_x,
+                "classic_turns_y": self.classic_turns_y,
+                "classic_turn2_x": self.classic_turn2_x,
+                "classic_turn2_y": self.classic_turn2_y,
+                "classic_turns_scale_percent": int(self.classic_turns_scale_percent),
                 "mono_scale_percent": int(self.mono_header_scale_percent),
                 "mono_header_scale_percent": int(self.mono_header_scale_percent),
                 "mono_cards_scale_percent": int(self.mono_cards_scale_percent),
@@ -3931,7 +4059,9 @@ del "%~f0" > NUL 2>&1
                     self.selected_char = name
                     self.details_auto_scroll = True
                     self.details_scroll_y = 0
-                    if not self.show_details:
+                    if self.classic_turn_cards_enabled and self.classic_turns_overlay is not None:
+                        self.classic_turns_overlay.inspect_char(name)
+                    elif not self.show_details:
                         self._toggle_details()
                     self._last_state_hash = None
                     break
@@ -4104,6 +4234,8 @@ del "%~f0" > NUL 2>&1
                 self.details_scroll_y = 0
                 if self.mono_overlay is not None:
                     self.mono_overlay.on_new_fight_start()
+                if self.classic_turns_overlay is not None:
+                    self.classic_turns_overlay.on_new_fight_start()
                 if self.view_last_fight:
                     self.view_last_fight = False
                     self.selected_char = None
@@ -4135,6 +4267,8 @@ del "%~f0" > NUL 2>&1
                         self.details_root.attributes("-topmost", True)
                         self.details_bg.lift()
                         self.details_root.lift()
+                    if self.classic_turns_overlay is not None:
+                        self.classic_turns_overlay.lift_topmost()
 
                 if hasattr(self, 'settings_window') and self.settings_window and self.settings_window.winfo_exists():
                         self.settings_window.attributes("-topmost", True)
@@ -4156,18 +4290,25 @@ del "%~f0" > NUL 2>&1
                         self.mono_skills_only, hero_sig, self.clickthrough
                     )
             else:
+                settings_open_now = bool(
+                    getattr(self, "settings_window", None) and self.settings_window.winfo_exists()
+                )
                 fast_ui_key = (
                     self.state.version, self.mode_var.get(),
                     self.clickthrough, self.show_details, self.selected_char,
-                    self.details_scroll_y, self.view_last_fight, self.display_mode
+                    self.details_scroll_y, self.view_last_fight, self.display_mode,
+                    self.classic_turn_cards_enabled, self.classic_turn_cards_layout, settings_open_now
                 )
                 if self._last_state_hash is None or fast_ui_key != self._last_fast_ui_key:
                     snap = self.state.snapshot()
                     self._update_bar(snap)
+                    if self.classic_turns_overlay is not None:
+                        self.classic_turns_overlay.update_from_snapshot(snap, active_roster_fn=self._get_active_roster)
                     self._last_fast_ui_key = (
                         snap["version"], self.mode_var.get(),
                         self.clickthrough, self.show_details, self.selected_char,
-                        self.details_scroll_y, self.view_last_fight, self.display_mode
+                        self.details_scroll_y, self.view_last_fight, self.display_mode,
+                        self.classic_turn_cards_enabled, self.classic_turn_cards_layout, settings_open_now
                     )
         except Exception:
             pass
@@ -4458,6 +4599,8 @@ del "%~f0" > NUL 2>&1
         self._last_fast_ui_key = None
         if self.mono_overlay is not None:
             self.mono_overlay.set_clickthrough(self.clickthrough)
+        if self.classic_turns_overlay is not None:
+            self.classic_turns_overlay.set_clickthrough(self.clickthrough)
         if sys.platform == "win32":
             for window in [self.root, self.bg_window, self.details_root, self.details_bg]:
                 hwnd = self._get_top_hwnd(window)
@@ -4510,6 +4653,9 @@ del "%~f0" > NUL 2>&1
             if getattr(self, "mono_overlay", None) is not None:
                 try: self.mono_overlay.cleanup()
                 except Exception: pass
+            if getattr(self, "classic_turns_overlay", None) is not None:
+                try: self.classic_turns_overlay.cleanup()
+                except Exception: pass
             dash_proc = getattr(self, "_dashboard_proc", None)
             if dash_proc is not None and dash_proc.poll() is None:
                 try:
@@ -4551,7 +4697,10 @@ if __name__ == "__main__":
         _k32.CreateMutexW.restype = ctypes.c_void_p
         _k32.GetLastError.argtypes = []
         _k32.GetLastError.restype = ctypes.c_uint32
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_7_2")
+        _APP_MUTEX_GLOBAL = _k32.CreateMutexW(None, False, "WakfuDamageMeter_SingleInstance_Mutex")
+        if _k32.GetLastError() == 183:
+            sys.exit(0)
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_8_0")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

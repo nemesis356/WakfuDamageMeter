@@ -1,6 +1,22 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.7.2`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.8.0`).
+
+## [2.0.8.0] - 2026-12-08
+
+### Adicionado
+* **Cards Independentes de Skills por Turno no Modo Padrão (`ClassicTurnCardsOverlay` em `modo_monoconta.py` + `Wakfu Damage Meter.py` + `janela_configuracoes.py`):**
+  * Ativação opcional (`classic_turn_cards_enabled`, `false` por padrão) na aba **Exibição** do Modo Padrão, com seletor de 3 modos (`classic_turn_cards_layout`): **`Só turno atual`** (`current_only`), **`2 turnos juntos`** (`grouped`, bloco único arrastável) e **`2 turnos separados`** (`split`, 2 janelas independentes para arrastar turno atual e turno anterior livremente com posições próprias `classic_turns_x/y` e `classic_turn2_x/y`).
+  * Visual 100% limpo acima dos cards (sem cabeçalho grande nem barras/pílulas fixas), reutilizando o motor RGBA 32-bit otimizado do Modo Foco (`UpdateLayeredWindow`, `WS_EX_TOOLWINDOW`, 50 FPS sob demanda / `0% CPU` em repouso, ~`2.3 ms/frame` em `150%`), com animação flutuante **`+dano`** dourada subindo fora da caixa logo acima do total do turno atual ao usar skills.
+  * **Seleção inteligente (Opção A):** alterna automaticamente para o aliado que age no turno atual (`active_turn_actor_seq`, ignorando inimigos e DoTs fora de turno); clicar em qualquer retrato na barra do Modo Padrão inspeciona imediatamente os turnos daquele aliado sem apagar o histórico e sem forçar a abertura do painel `Detalhes`.
+  * **100% invisível fora de combate:** desaparece completamente ao encerrar a luta (`0` pixels / `0% CPU`); aparece automaticamente ao entrar em combate **ou** enquanto a janela de **Configurações** estiver aberta (prévia arrastável para posicionar e testar a escala ao vivo).
+  * **Escala independente (`classic_turns_scale_percent`, `75%–150%`, passo `5%`, marca `100%`):** novo slider dedicado na aba **Aparência e Escalas** do Modo Padrão + botão **Restaurar 100%**, além de sincronização completa com `click-through` global (`WS_EX_TRANSPARENT`) e `topmost` (cedendo foco à Dashboard).
+* **Mutex global de instância única (`WakfuDamageMeter_SingleInstance_Mutex`):** impede que versões diferentes do aplicativo fiquem abertas simultaneamente.
+
+### Corrigido
+* **Isolamento e edge cases dos Cards de Skills (`BUG-013`–`BUG-016`):** zerado o `+dano` flutuante ao trocar de aliado em combate (`BUG-013`), garantidas 2 janelas arrastáveis na prévia do modo `Separados` mesmo após lutas de 1 turno (`BUG-014`), adicionado `win.lower()` em `set_topmost(False)` e guarda de `clickthrough` em `lift_topmost()` (`BUG-015`), removidos re-renders ociosos no hover (`BUG-016`) e corrigido o isolamento de `_apply_display_mode()` entre Modo Padrão e Modo Foco.
+
+---
 
 ## [2.0.7.2] - 2026-12-08
 

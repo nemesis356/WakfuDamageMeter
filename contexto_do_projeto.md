@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v2.0.7.2`)
+# Dossiê Técnico — Wakfu Damage Meter (`v2.0.8.0`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.7.2`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.8.0`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -18,7 +18,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
    * Mantém estado thread-safe (`self.lock`) de `damage`, `skill_damage`, `skill_hits`, `target_damage`, `received`, `healing`, `armor`, `character_class`, `is_ai_controlled`, `summon_owner`, `current_combatants` e `last_fight_data`.
    * Entrega snapshots imutáveis (`snapshot()`) para as interfaces consumirem sem acoplamento.
 3. **Dois Modos de Exibição:**
-   * **Modo Padrão (Equipe):** Barra horizontal (`475×125`) com abas **Dano**, **Cura**, **Armadura**, botão **⏳ Passado** (consulta última luta) e **📊 Detalhes** (painel expansível `475×210` turno a turno com scroll). Exibe até 6 aliados com retratos por classe/nome e destaque dourado para o MVP.
+   * **Modo Padrão (Equipe):** Barra horizontal (`475×125`) com abas **Dano**, **Cura**, **Armadura**, botão **⏳ Passado** (consulta última luta) e **📊 Detalhes** (painel expansível `475×210` turno a turno com scroll). Exibe até 6 aliados com retratos por classe/nome e destaque dourado para o MVP. Inclui opcionalmente os **Cards Independentes de Skills por Turno** (`ClassicTurnCardsOverlay` em `modo_monoconta.py`), com 3 modos (*Só turno atual*, *2 turnos juntos*, *2 turnos separados*), seleção inteligente (auto-turno + clique no retrato), visual 100% limpo com `+dano` flutuante, escala própria (`75%–150%`) e ocultação total fora de combate.
    * **Modo Foco (Solo / Heróis — módulo `modo_monoconta.py`):** Overlay independente renderizado em **RGBA 32-bit** via Win32 `UpdateLayeredWindow` (`ULW_ALPHA`, com fallback Canvas), com escala responsiva automática baseada em `1920×1080` (`ui_scale` entre `0.65` e `2.25`, suportando 720p, 900p, 1080p, 1440p e 4K) e animações sob demanda (`~50 FPS` durante mudanças, `0% CPU` em repouso).
      * **Topo limpo em combate:** Linha flutuante `[AUTO]` + nome do personagem acima de um corredor dedicado (`26px`) para o delta flutuante (`+dano`, mesma fonte `ui_bold` do total), total acumulado, subtítulo `Dano`, linha `Em 1 alvo: X · N alvos`, barra de progresso gradiente e rodapé `% / Recorde` (sem caixa escura `RECORDE A BATER`, economizando ~28px verticais).
      * **Modo Só Skills (opcional):** Toggle `mono_skills_only` (botão direito do Modo Foco e Configurações) que oculta o topo em combate exibindo apenas os cards `T1`/`T2`/`T3` (arrastáveis diretamente pelos cards) e micro-barra de controles no hover.
@@ -40,8 +40,8 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Auto-Updater 100% silencioso sem janela de CMD e orquestração do Modo Foco com 3 escalas independentes, Configurações, Atualização e Dashboard `--dashboard`). `APP_VERSION = "2.0.7.2"`. |
-| `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager` (bordas com brilho dourado luminoso), `_FontCache` (`ui_black`/`ui_bold`/`ui_semi`/`ui_reg`), `VerticalPartyRailOverlay` (aba vertical flutuante de equipe com fundo 0%, contorno 1px nos textos) e `MonoAccountOverlay` (fundo Obsidiana real nos cards, total em destaque `166.200` com ponto + brilho dourado + sombra destacada, total do turno em `Segoe UI Black` limpo sem brilho, tags `T1`/`T2`/`T3` compactas `18×13`, `1 alvo` em semibold prata, danos das magias com 1 casa decimal entre `10K` e `99.9K` e animações de cast 50 FPS / 0% CPU em repouso). **Zero** lógica de leitura de log ou parsing. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável `75%–150%` + integração de `ClassicTurnCardsOverlay`, Auto-Updater 100% silencioso sem janela de CMD e orquestração do Modo Foco com 3 escalas independentes, Configurações, Atualização e Dashboard `--dashboard`). `APP_VERSION = "2.0.8.0"`. |
+| `modo_monoconta.py` | Módulo visual isolado do Modo Foco e dos Cards de Skills do Modo Padrão (mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager`, `_FontCache`, `VerticalPartyRailOverlay`, `MonoAccountOverlay` e `ClassicTurnCardsOverlay` (cards independentes do Modo Padrão em `current_only`/`grouped`/`split`, visual 100% limpo com `+dano` flutuante, animações 50 FPS / `0% CPU` em repouso, ~`2.3 ms/frame` em `150%`). **Zero** lógica de leitura de log ou parsing. |
 | `janela_atualizacao.py` | Módulo isolado da janela de atualização automática 100% arredondada no estilo Obsidiana & Ouro (Pillow 4× anti-serrilhado, botões e pílulas arredondados com destaque luminoso, 5 estados: `available`, `downloading`, `extracting`, `applying`, `error`, e barras conectoras progressivas `Baixar ━━━ Extrair ━━━ Aplicar` em dourado → verde esmeralda). |
 | `janela_configuracoes.py` | Módulo isolado da janela de Configurações com barra lateral (`780×560`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, 6 abas em 2 blocos: *Exibição*, *Aparência e Escalas*, *Companheiros* \| *Atalhos e Log*, *Dashboard*, *Colaboradores*, cards `RoundedCard` 12px 4× anti-aliased, ícones vetoriais 4× suaves, pontos de status coral/verde, card *Modo ativo*, 3 sliders independentes `75%–150%` com debounce `16ms` + *Restaurar 100%*, botão dourado metálico `Abrir ↗` e cards clicáveis de Colaboradores). |
 | `historico_combates.py` | Módulo SQLite nativo (`historico_combates.db`, modo WAL, 0 dependências externas) para histórico rico de combates da Etapa 1 do Dashboard (`v2.0.0.0`): salva apenas aliados + summons/clones sob o dono (até 100 lutas não fixadas + fixadas ilimitadas), calcula porcentagens inteiras por elemento por personagem somando 100% (`element_pcts` / `element_badges`), filtro de Rolha de Poço e monstros ignorados, exclusão em lote, busca, fixar, renomear e exportar/importar JSON. |
@@ -130,8 +130,12 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 ## 5. Pendências Atuais e Exatamente Onde Paramos
 
-### Estado Atual (`v2.0.7.2` — pronto para publicação)
-* **Versão atual (`v2.0.7.2`):**
+### Estado Atual (`v2.0.8.0` — pronto para commit/publicação)
+* **Versão atual (`v2.0.8.0`):**
+  * **Cards Independentes de Skills por Turno no Modo Padrão (`ClassicTurnCardsOverlay` em `modo_monoconta.py` + `Wakfu Damage Meter.py` + `janela_configuracoes.py`):**
+    * Ativação opcional (`classic_turn_cards_enabled`, `false` por padrão) na aba *Exibição* do Modo Padrão com seletor de 3 modos (`classic_turn_cards_layout`): **`Só turno atual`** (`current_only`), **`2 turnos juntos`** (`grouped`) e **`2 turnos separados`** (`split`, 2 janelas arrastáveis independentes com `classic_turns_x/y` e `classic_turn2_x/y`).
+    * Visual 100% limpo acima dos cards (sem cabeçalho nem pílulas amarelas), animação flutuante `+dano` fora da caixa acima do total do turno atual, seleção inteligente (Opção A: auto-turno por `active_turn_actor_seq` + clique em qualquer retrato sem forçar abertura de `Detalhes`), 100% invisível fora de combate (prévia arrastável enquanto Configurações estiver aberta), escala própria `classic_turns_scale_percent` (`75%–150%`, passo `5%`) + *Restaurar 100%*, `click-through` e `topmost` sincronizados, e `BUG-013`–`BUG-016` corrigidos com regressões (`11/11` smoke tests, `2.3 ms/frame` em `150%`).
+  * **Mutex global (`WakfuDamageMeter_SingleInstance_Mutex`):** evita instâncias duplicadas entre versões diferentes.
   * **Dashboard Pós-Combate (`dashboard_combates.py`):** menu suspenso **`Colaboradores ▾`** no topo acompanhado por 2 ícones monocromáticos sem borda (**LivePix** e **Buy Me a Coffee**) com popover escuro flutuante no hover explicando que o app é 100% gratuito, sem anúncios e o apoio é totalmente opcional; rodapé legal limpo apenas com o aviso de não-afiliação Ankama.
   * **Correção de troca de modo nas Configurações (`janela_configuracoes.py`):** corrigido bug que empilhava os sliders do Modo Padrão e do Modo Foco em *Aparência e Escalas* ao trocar o modo estando na aba *Exibição* (`pack_forget()` incondicional + `winfo_manager()`).
   * **Escalas independentes até `150%` + otimizações no Modo Foco (`modo_monoconta.py` + `Wakfu Damage Meter.py`):** 3 escalas independentes (`mono_header_scale_percent`, `mono_cards_scale_percent`, `mono_party_rail_scale_percent`, `75%–150%`, passo `5%`) com ancoragem à direita, blur `½×`, template compartilhado de moldura + LRU de PNG em `SkillIconManager`, LRU `OrderedDict` de textos + sprite único do `+delta`, gradientes em C e alocação condicional de `cards_layer` (`~2.0 ms/frame` em `150%`, `0% CPU` em repouso).
@@ -146,3 +150,4 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 ### Pendências Futuras
 * Quando o usuário fornecer o ícone oficial do jogo de **Arquimonstro**, salvar como `icones_magias/ui_boss_archmonster.png` e adicionar o catálogo PT-BR em `historico_combates.py` (`classify_boss_kind` e `/assets/boss/archmonster` já estão preparados).
+* `BUG-012` (Médio, registrado em `.qa_lab/relatorio_bugs.md`): skill utilitária que dispara cura/armadura passiva com tag externa (ex.: `Escavadura` + `Geologia Avançada`) entra no denominador `casts_total` da Taxa de Crítico.

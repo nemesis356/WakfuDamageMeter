@@ -995,6 +995,172 @@ def test_parte2_independent_scales_and_perf(wdm):
         root.destroy()
 
 
+def test_classic_turn_cards_overlay(wdm):
+    import time
+    import tkinter as tk
+    import modo_monoconta as mm
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError as exc:
+        print(f"[SKIP] 11. Ambiente sem display gráfico para ClassicTurnCardsOverlay ({exc})")
+        return
+
+    try:
+        ov = mm.ClassicTurnCardsOverlay(
+            root=root,
+            base_dir=REPO_DIR,
+            initial_enabled=False,
+            initial_scale_percent=100,
+        )
+        ov.set_parent_classic_active(True)
+
+        # 1. Desativado: sempre invisível mesmo em combate ou com Configurações aberta
+        ov.set_settings_open(True)
+        assert ov.visible is False
+        ov.set_settings_open(False)
+
+        # 2. Ativado fora de combate + Configurações fechada -> 100% invisível
+        ov.set_enabled(True)
+        fs = wdm.FightState()
+        ov.update_from_snapshot(fs.snapshot())
+        assert ov.visible is False, "Deve permanecer 100% invisível fora de combate com Configurações fechada"
+
+        # 3. Configurações aberta fora de combate -> prévia arrastável visível com 2 cards
+        ov.set_settings_open(True)
+        assert ov.visible is True
+        assert ov._is_preview_mode is True
+        assert len(ov._turn_order) == 2
+        fr_prev = ov.compose_frame()
+        assert fr_prev.mode == "RGBA" and fr_prev.width == ov.win_width
+        ov.set_settings_open(False)
+        assert ov.visible is False, "Deve sumir imediatamente ao fechar Configurações fora de combate"
+
+        # 4. Em combate: aparece automaticamente, mostra no máximo 2 turnos, auto-turno (Opção A) + clique no retrato
+        fs.process_line("INFO - CREATION DU COMBAT", suppress_callbacks=True)
+        fs.process_line("INFO [_FL_] fightId=808 HeroA breed : 4 [1234] isControlledByAI=false", suppress_callbacks=True)
+        fs.process_line("INFO [_FL_] fightId=808 HeroB breed : 1 [1235] isControlledByAI=false", suppress_callbacks=True)
+        fs.process_line("INFO [_FL_] fightId=808 Boss breed : 999 [2002] isControlledByAI=true", suppress_callbacks=True)
+
+        # HeroA joga 3 turnos (deve exibir apenas os 2 mais recentes: T3 e T2!)
+        for t_i, sp in enumerate(("Golpe Enérgico", "Emboscada", "Execução"), start=1):
+            fs.process_line(f"[Registro de Lutas] HeroA lança {sp}.", suppress_callbacks=True)
+            fs.process_line(f"[Registro de Lutas] Boss: -{10000 * t_i} PV (Ar)", suppress_callbacks=True)
+            if t_i < 3:
+                fs.process_line("[Registro de Lutas] 10 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+
+        roster_fn = lambda ctx, full_snap=None: {"HeroA", "HeroB"}
+        ov.update_from_snapshot(fs.snapshot(), active_roster_fn=roster_fn)
+        assert ov.visible is True
+        assert ov.active_char == "HeroA"
+        assert ov._turn_order == [3, 2], f"Esperado últimos 2 turnos [3, 2], encontrado {ov._turn_order}"
+
+        # HeroB age -> troca automática imediata para HeroB
+        fs.process_line("[Registro de Lutas] HeroB lança Fulgurância.", suppress_callbacks=True)
+        fs.process_line("[Registro de Lutas] Boss: -25.000 PV (Fogo)", suppress_callbacks=True)
+        ov.update_from_snapshot(fs.snapshot(), active_roster_fn=roster_fn)
+        assert ov.active_char == "HeroB"
+        assert ov._turn_order == [1]
+
+        # Turno inimigo NÃO troca personagem ativo
+        fs.process_line("[Registro de Lutas] Boss lança Esmagar.", suppress_callbacks=True)
+        fs.process_line("[Registro de Lutas] HeroB: -500 PV (Terra)", suppress_callbacks=True)
+        ov.update_from_snapshot(fs.snapshot(), active_roster_fn=roster_fn)
+        assert ov.active_char == "HeroB"
+
+        # Clique no retrato de HeroA -> inspeciona imediatamente sem apagar histórico
+        ov.inspect_char("HeroA")
+        assert ov.active_char == "HeroA"
+        assert ov._turn_order == [3, 2]
+
+        # Novo turno de HeroB -> retoma auto-troca e dispara animação +delta flutuante
+        fs.process_line("[Registro de Lutas] 10 segundos adiados para o turno seguinte.", suppress_callbacks=True)
+        fs.process_line("[Registro de Lutas] HeroB lança Punição.", suppress_callbacks=True)
+        fs.process_line("[Registro de Lutas] Boss: -32.000 PV (Fogo)", suppress_callbacks=True)
+        ov.update_from_snapshot(fs.snapshot(), active_roster_fn=roster_fn)
+        assert ov.active_char == "HeroB"
+        assert ov._turn_order == [2, 1]
+        # Mais um hit no mesmo turno dispara +delta flutuante fora da caixa
+        fs.process_line("[Registro de Lutas] HeroB lança Fulgurância.", suppress_callbacks=True)
+        fs.process_line("[Registro de Lutas] Boss: -12.500 PV (Fogo)", suppress_callbacks=True)
+        ov.update_from_snapshot(fs.snapshot(), active_roster_fn=roster_fn)
+        assert ov._floating_delta_val == 12500 and ov._floating_delta_age == 0.0
+
+        # Regressão BUG-013: trocar de aliado zera o +delta flutuante para não vazar para o outro personagem
+        ov.inspect_char("HeroA")
+        assert ov._floating_delta_val == 0 and ov._floating_delta_age >= ov._floating_delta_dur
+        ov.inspect_char("HeroB")
+
+        # Modo Separado ("split"): 2 janelas independentes (Turno Atual + Turno Anterior)
+        ov.set_layout_mode("split")
+        assert ov.visible is True and ov._prev_visible is True
+        fr_cur_split = ov.compose_frame()
+        fr_prev_split = ov.compose_prev_frame()
+        assert fr_cur_split.mode == "RGBA" and fr_prev_split.mode == "RGBA"
+
+        # Regressão BUG-015: set_topmost(False) rebaixa e lift_topmost() respeita clickthrough
+        ov.set_topmost(False)
+        assert ov._topmost_enabled is False
+        ov.set_topmost(True)
+        ov.set_clickthrough(True)
+        ov.lift_topmost()
+        ov.set_clickthrough(False)
+
+        ov.set_layout_mode("current_only")
+        assert ov.visible is True and ov._prev_visible is False
+        fr_only = ov.compose_frame()
+        assert fr_only.mode == "RGBA" and fr_only.height <= ov.single_card_max_h
+
+        ov.set_layout_mode("grouped")
+        assert ov.visible is True and ov._prev_visible is False
+
+        # Regressão BUG-014: prévia no modo split após luta de apenas 1 turno ainda exibe ambas as janelas
+        fs_1t = wdm.FightState()
+        fs_1t.process_line("INFO - CREATION DU COMBAT", suppress_callbacks=True)
+        fs_1t.process_line("INFO [_FL_] fightId=809 HeroSolo breed : 4 [1234] isControlledByAI=false", suppress_callbacks=True)
+        fs_1t.process_line("INFO [_FL_] fightId=809 BossSolo breed : 999 [2002] isControlledByAI=true", suppress_callbacks=True)
+        fs_1t.process_line("[Registro de Lutas] HeroSolo lança Golpe Enérgico.", suppress_callbacks=True)
+        fs_1t.process_line("[Registro de Lutas] BossSolo: -9.000 PV (Ar)", suppress_callbacks=True)
+        fs_1t.process_line("INFO [FIGHT] End fight 809", suppress_callbacks=True)
+        ov.set_layout_mode("split")
+        ov.set_settings_open(True)
+        ov.update_from_snapshot(fs_1t.snapshot(), active_roster_fn=lambda ctx, full_snap=None: {"HeroSolo"})
+        assert ov.visible is True and ov._prev_visible is True and len(ov._turn_order) == 2
+        ov.set_settings_open(False)
+        ov.set_layout_mode("grouped")
+        ov.update_from_snapshot(fs.snapshot(), active_roster_fn=roster_fn)
+
+        # Escala independente 75% -> 150% + benchmark de render
+        ov.set_scale_percent(75)
+        w_75 = ov.win_width
+        ov.set_scale_percent(150)
+        assert ov.win_width > w_75
+        ov.compose_frame()
+        t0 = time.perf_counter()
+        for _ in range(15):
+            ov._step_animations_dt(0.02)
+            fr = ov.compose_frame()
+            assert fr.mode == "RGBA" and fr.width == ov.win_width
+        avg_ms = ((time.perf_counter() - t0) / 15.0) * 1000.0
+        assert avg_ms < 60.0, f"Render ClassicTurnCards em 150% muito lento: {avg_ms:.2f}ms/frame"
+
+        # Fim do combate -> 100% invisível novamente
+        fs.process_line("INFO [FIGHT] End fight 808", suppress_callbacks=True)
+        ov.update_from_snapshot(fs.snapshot(), active_roster_fn=roster_fn)
+        assert ov.visible is False, "Deve sumir automaticamente ao encerrar o combate"
+
+        # Modo Foco ativo -> garante ocultação mesmo se Configurações abrir
+        ov.set_parent_classic_active(False)
+        ov.set_settings_open(True)
+        assert ov.visible is False
+
+        ov.cleanup()
+        print(f"[PASS] 11. Cards de 2 turnos no Modo Padrão v2.0.8.0 (Opção A + invisível fora de luta + 150% {avg_ms:.1f}ms/frame) OK")
+    finally:
+        root.destroy()
+
+
 def main():
     test_syntax()
     test_assets_and_icons()
@@ -1007,6 +1173,7 @@ def main():
     test_dashboard_combates(wdm)
     test_log_detection(wdm)
     test_parte2_independent_scales_and_perf(wdm)
+    test_classic_turn_cards_overlay(wdm)
     print("\nALL SMOKE TESTS PASSED!")
 
 

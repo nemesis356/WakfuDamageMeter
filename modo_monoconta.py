@@ -38,6 +38,7 @@ MONO_REF_SCREEN_H = 1080.0
 MONO_MIN_SCALE = 0.65
 MONO_MAX_SCALE = 2.25
 MONO_MAX_VISIBLE_TURNS = 3    # Turno atual + 2 últimos turnos
+CLASSIC_MAX_VISIBLE_TURNS = 2 # Modo Padrão: turno atual + turno passado
 
 # Dimensões exatas medidas do vídeo de referência escaladas para 1920x1080 (scale = 1.0)
 BASE_WINDOW_WIDTH = 396       # Comporta até 10 magias em 30px + margem de sombra sem corte
@@ -3378,6 +3379,12 @@ class MonoAccountOverlay:
         still_animating = False
         needs_recompose = False
 
+        if self._floating_delta_age < self._floating_delta_dur:
+            self._floating_delta_age += dt
+            needs_recompose = True
+            if self._floating_delta_age < self._floating_delta_dur:
+                still_animating = True
+
         diff_tot = self._target_total - self._disp_total
         tot_eps = max(1.0, abs(self._target_total) * 0.0015)
         if abs(diff_tot) > tot_eps:
@@ -4549,3 +4556,1519 @@ class MonoAccountOverlay:
         self._fallback_tk_img = ImageTk.PhotoImage(flat)
         self.canvas.delete("mono_dyn")
         self.canvas.create_image(0, 0, image=self._fallback_tk_img, anchor="nw", tags="mono_dyn")
+
+
+class ClassicTurnCardsOverlay:
+    """
+    2ª janela independente e arrastável para o Modo Padrão (Clássico):
+    - Exibe até 2 turnos (turno atual no topo + turno passado abaixo) no mesmo motor RGBA 32-bit
+      e animações 50 FPS / 0% CPU em repouso do Modo Foco.
+    - Seleção inteligente (Opção A): alterna automaticamente para o aliado que age no turno atual
+      (`active_turn_actor_seq`), e clicar em qualquer retrato da barra do Modo Padrão inspeciona
+      imediatamente os 2 turnos daquele aliado sem apagar o histórico.
+    - 100% invisível fora de combate (0 pixels); aparece automaticamente durante o combate ou
+      enquanto a janela de Configurações estiver aberta (prévia arrastável para posicionar e escalar).
+    """
+
+    _DEMO_TURNS_ORDER = [2, 1]
+    _DEMO_TURNS_DATA = {
+        2: {
+            "total": 95804,
+            "single_max": 95804,
+            "skills": [
+                ("Golpe Enérgico", 48200, 2),
+                ("Emboscada", 29104, 1),
+                ("Punição", 18500, 1),
+            ],
+        },
+        1: {
+            "total": 64320,
+            "single_max": 42100,
+            "skills": [
+                ("Sangue Fervente", 36120, 2),
+                ("Fulgurância", 28200, 1),
+            ],
+        },
+    }
+
+    def __init__(
+        self,
+        root,
+        base_dir: str,
+        resource_resolver=None,
+        get_top_hwnd=None,
+        set_taskbar_visibility=None,
+        on_position_changed=None,
+        on_prev_position_changed=None,
+        on_quit=None,
+        icon_manager: SkillIconManager = None,
+        initial_x=None,
+        initial_y=None,
+        initial_prev_x=None,
+        initial_prev_y=None,
+        initial_layout_mode: str = "grouped",
+        initial_scale_percent: int = 100,
+        initial_enabled: bool = False,
+    ):
+        self.root = root
+        self.base_dir = base_dir
+        self._get_top_hwnd = get_top_hwnd
+        self._set_taskbar_visibility = set_taskbar_visibility
+        self._on_position_changed = on_position_changed
+        self._on_prev_position_changed = on_prev_position_changed
+        self._on_quit = on_quit
+
+        self.enabled = bool(initial_enabled)
+        _raw_lm = str(initial_layout_mode or "grouped").strip().lower()
+        self.layout_mode = _raw_lm if _raw_lm in ("grouped", "split", "current_only") else "grouped"
+        self._parent_classic_active = False
+        self._settings_open = False
+        self._is_combat_active = False
+        self.visible = False
+        self._prev_visible = False
+        self.clickthrough = False
+        self._topmost_enabled = True
+
+        self.scale_percent = clamp_scale_percent(initial_scale_percent)
+        self.icon_manager = icon_manager if icon_manager is not None else SkillIconManager(
+            base_dir, resource_resolver=resource_resolver
+        )
+        self._presenter = _Win32LayeredPresenter()
+        self._prev_presenter = _Win32LayeredPresenter()
+        self._use_layered = bool(self._presenter.available)
+        self._prev_use_layered = bool(self._prev_presenter.available)
+
+        self.screen_w = self.root.winfo_screenwidth()
+        self.screen_h = self.root.winfo_screenheight()
+        self._init_scaled_metrics(self.screen_w, self.screen_h)
+
+        self.window = tk.Toplevel(self.root)
+        self.window.title("Wakfu Damage Meter - Cards de 2 Turnos")
+        self.window.overrideredirect(True)
+        self.window.config(bg=MONO_CHROMA_KEY)
+        if not self._use_layered:
+            self.window.attributes("-transparentcolor", MONO_CHROMA_KEY)
+            self.window.attributes("-alpha", MONO_ACTIVE_ALPHA)
+        self.window.attributes("-topmost", True)
+        self.window.protocol("WM_DELETE_WINDOW", self._handle_wm_delete)
+        self.window.withdraw()
+
+        self.canvas = tk.Canvas(
+            self.window,
+            width=self.win_width,
+            height=self.max_height,
+            bg=MONO_CHROMA_KEY,
+            highlightthickness=0,
+            bd=0,
+        )
+        self.canvas.pack(fill="both", expand=True)
+
+        # 2ª janela independente para o Turno Anterior (usada quando layout_mode == "split")
+        self.prev_window = tk.Toplevel(self.root)
+        self.prev_window.title("Wakfu Damage Meter - Turno Anterior")
+        self.prev_window.overrideredirect(True)
+        self.prev_window.config(bg=MONO_CHROMA_KEY)
+        if not self._prev_use_layered:
+            self.prev_window.attributes("-transparentcolor", MONO_CHROMA_KEY)
+            self.prev_window.attributes("-alpha", MONO_ACTIVE_ALPHA)
+        self.prev_window.attributes("-topmost", True)
+        self.prev_window.protocol("WM_DELETE_WINDOW", self._handle_wm_delete)
+        self.prev_window.withdraw()
+
+        self.prev_canvas = tk.Canvas(
+            self.prev_window,
+            width=self.win_width,
+            height=self.single_card_max_h,
+            bg=MONO_CHROMA_KEY,
+            highlightthickness=0,
+            bd=0,
+        )
+        self.prev_canvas.pack(fill="both", expand=True)
+
+        default_x = max(4, self.screen_w - self.win_width - self._sc(16, 8))
+        default_y = self._sc(160, 96)
+        if isinstance(initial_x, int) and (-self.win_width // 2) <= initial_x <= (self.screen_w - 40):
+            self.pos_x = initial_x
+        else:
+            self.pos_x = default_x
+        if isinstance(initial_y, int) and 0 <= initial_y <= (self.screen_h - 60):
+            self.pos_y = initial_y
+        else:
+            self.pos_y = default_y
+
+        default_prev_x = self.pos_x
+        default_prev_y = min(self.screen_h - 90, self.pos_y + self.single_card_max_h)
+        if isinstance(initial_prev_x, int) and (-self.win_width // 2) <= initial_prev_x <= (self.screen_w - 40):
+            self.prev_pos_x = initial_prev_x
+        else:
+            self.prev_pos_x = default_prev_x
+        if isinstance(initial_prev_y, int) and 0 <= initial_prev_y <= (self.screen_h - 60):
+            self.prev_pos_y = initial_prev_y
+        else:
+            self.prev_pos_y = default_prev_y
+
+        # Seleção inteligente (Opção A)
+        self._auto_active_char = ""
+        self._inspected_char = None
+        self._last_seen_turn_actor_seq = 0
+        self.active_char = None
+        self.active_breed_id = None
+        self._is_preview_mode = False
+        self._last_snap = None
+        self._last_roster_fn = None
+
+        # Estado de layout e animações 50 FPS
+        self._turn_order = []
+        self._turns_data = {}
+        self._turn_widths = {}
+        self._turn_heights = {}
+        self._turn_icon_sizes = {}
+        self._turn_target_y = {}
+        self._turn_cur_y = {}
+        self._turn_disp_total = {}
+        self._turn_disp_single = {}
+        self._skill_disp_dmg = {}
+        self._turn_hit_pulse = {}
+        self._skill_hit_pulse = {}
+        self._icon_target_x = {}
+        self._icon_cur_x = {}
+        self._turn_blur_ttl = {}
+        self._seen_turn_keys = set()
+        self._prev_char_rendered = None
+
+        # Animação de dano flutuante (+dano) acima do total do turno atual, fora da caixa
+        self._floating_delta_val = 0
+        self._floating_delta_age = 999.0
+        self._floating_delta_dur = 0.78
+
+        self.cur_height = self.top_y + self._sc(96, 68)
+        self.prev_cur_height = self.single_card_max_h
+        self._cur_alpha = MONO_ACTIVE_ALPHA
+        self._hovered = False
+        self._prev_hovered = False
+
+        # Caches visuais (LRU)
+        self._card_bg_cache = {}
+        self._text_sprite_cache = OrderedDict()
+        self._delta_sprite_cache = OrderedDict()
+        self._fallback_tk_img = None
+        self._prev_fallback_tk_img = None
+        self._anim_after_id = None
+        self._last_anim_ts = time.perf_counter()
+
+        self._drag = {"active": False, "dx": 0, "dy": 0}
+        self._prev_drag = {"active": False, "dx": 0, "dy": 0}
+        self._bind_events()
+
+    def _sc(self, base_px: float, minimum: int = 1) -> int:
+        return max(minimum, int(round(base_px * self.cards_scale)))
+
+    def _init_scaled_metrics(self, screen_w: int, screen_h: int):
+        base_scale = compute_ui_scale(screen_w, screen_h)
+        self.base_ui_scale = base_scale
+        self.cards_scale = round(
+            max(0.45, min(3.40, base_scale * (self.scale_percent / 100.0))), 4
+        )
+        self.right_pad = self._sc(BASE_RIGHT_PAD, 6)
+        self.shadow_pad = self._sc(BASE_SHADOW_PAD, 5)
+        self.card_radius = self._sc(BASE_CARD_RADIUS, 4)
+        self.card_gap = self._sc(BASE_CARD_GAP, 5)
+        self.card_header_h = self._sc(BASE_CARD_HEADER_H, 21)
+        self.card_pad_x = self._sc(BASE_CARD_PAD_X, 6)
+        self.card_pad_bottom = self._sc(BASE_CARD_PAD_BOTTOM, 3)
+        self.card_min_w = self._sc(BASE_CARD_MIN_W, 118)
+        self.card_max_w = self._sc(BASE_CARD_MAX_W, 250)
+        self.icon_base_size = self._sc(BASE_ICON_SIZE, 20)
+        self.icon_min_size = self._sc(BASE_ICON_MIN_SIZE, 14)
+        self.icon_gap = self._sc(BASE_ICON_GAP, 3)
+        self.icon_label_h = self._sc(BASE_ICON_LABEL_H, 9)
+        self.top_y = self._sc(BASE_SKILLS_ONLY_TOP_Y, 19)
+        self.win_width = self.card_max_w + (self.right_pad * 2)
+        est_card_h = self.card_header_h + self.icon_base_size + self.icon_label_h + self.card_pad_bottom
+        self.single_card_max_h = self.top_y + est_card_h + (self.shadow_pad * 2) + self._sc(8, 5)
+        self.max_height = self.top_y + (est_card_h * CLASSIC_MAX_VISIBLE_TURNS) + self.card_gap + (self.shadow_pad * 3) + self._sc(16, 10)
+
+    def _bind_events(self):
+        self.canvas.bind("<ButtonPress-1>", self._on_press)
+        self.canvas.bind("<B1-Motion>", self._on_drag)
+        self.canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.prev_canvas.bind("<ButtonPress-1>", self._on_prev_press)
+        self.prev_canvas.bind("<B1-Motion>", self._on_prev_drag)
+        self.prev_canvas.bind("<ButtonRelease-1>", self._on_prev_release)
+
+    def _on_press(self, ev):
+        if self.clickthrough:
+            return
+        self._drag["active"] = True
+        self._drag["dx"] = ev.x_root - self.pos_x
+        self._drag["dy"] = ev.y_root - self.pos_y
+
+    def _on_drag(self, ev):
+        if not self._drag["active"] or self.clickthrough:
+            return
+        nx = int(ev.x_root - self._drag["dx"])
+        ny = int(ev.y_root - self._drag["dy"])
+        nx = max(-self.win_width + 60, min(self.screen_w - 40, nx))
+        ny = max(0, min(self.screen_h - 40, ny))
+        if nx == self.pos_x and ny == self.pos_y:
+            return
+        self.pos_x = nx
+        self.pos_y = ny
+        if self._use_layered and self._get_top_hwnd:
+            hwnd = self._get_top_hwnd(self.window)
+            if hwnd:
+                self._presenter.update_alpha_or_pos(hwnd, self.pos_x, self.pos_y, self._cur_alpha)
+                return
+        self._apply_geometry()
+
+    def _on_release(self, _ev):
+        if not self._drag["active"]:
+            return
+        self._drag["active"] = False
+        if self._on_position_changed:
+            try:
+                self._on_position_changed(self.pos_x, self.pos_y)
+            except Exception:
+                pass
+
+    def _on_prev_press(self, ev):
+        if self.clickthrough:
+            return
+        self._prev_drag["active"] = True
+        self._prev_drag["dx"] = ev.x_root - self.prev_pos_x
+        self._prev_drag["dy"] = ev.y_root - self.prev_pos_y
+
+    def _on_prev_drag(self, ev):
+        if not self._prev_drag["active"] or self.clickthrough:
+            return
+        nx = int(ev.x_root - self._prev_drag["dx"])
+        ny = int(ev.y_root - self._prev_drag["dy"])
+        nx = max(-self.win_width + 60, min(self.screen_w - 40, nx))
+        ny = max(0, min(self.screen_h - 40, ny))
+        if nx == self.prev_pos_x and ny == self.prev_pos_y:
+            return
+        self.prev_pos_x = nx
+        self.prev_pos_y = ny
+        if self._prev_use_layered and self._get_top_hwnd:
+            hwnd = self._get_top_hwnd(self.prev_window)
+            if hwnd:
+                self._prev_presenter.update_alpha_or_pos(hwnd, self.prev_pos_x, self.prev_pos_y, self._cur_alpha)
+                return
+        self._apply_prev_geometry()
+
+    def _on_prev_release(self, _ev):
+        if not self._prev_drag["active"]:
+            return
+        self._prev_drag["active"] = False
+        if self._on_prev_position_changed:
+            try:
+                self._on_prev_position_changed(self.prev_pos_x, self.prev_pos_y)
+            except Exception:
+                pass
+
+    def _handle_wm_delete(self):
+        if self._on_quit:
+            self._on_quit()
+        else:
+            self.hide()
+
+    def _apply_geometry(self):
+        max_h = self.single_card_max_h if self.layout_mode in ("split", "current_only") else self.max_height
+        h = max(self.top_y + self._sc(48, 34), min(int(self.cur_height), max_h))
+        try:
+            self.window.geometry(f"{self.win_width}x{h}+{self.pos_x}+{self.pos_y}")
+            self.canvas.config(width=self.win_width, height=h)
+        except Exception:
+            pass
+
+    def _apply_prev_geometry(self):
+        h = max(self.top_y + self._sc(48, 34), min(int(self.prev_cur_height), self.single_card_max_h))
+        try:
+            self.prev_window.geometry(f"{self.win_width}x{h}+{self.prev_pos_x}+{self.prev_pos_y}")
+            self.prev_canvas.config(width=self.win_width, height=h)
+        except Exception:
+            pass
+
+    def _should_be_visible(self) -> bool:
+        return bool(
+            self.enabled
+            and self._parent_classic_active
+            and (self._is_combat_active or self._settings_open)
+        )
+
+    def _should_prev_be_visible(self) -> bool:
+        return bool(
+            self._should_be_visible()
+            and self.layout_mode == "split"
+            and len(self._turn_order) >= 2
+        )
+
+    def _sync_visibility(self):
+        if self._should_be_visible():
+            if not self.visible:
+                self.show()
+            else:
+                self._render()
+        else:
+            if self.visible:
+                self.hide()
+
+        if self._should_prev_be_visible():
+            if not self._prev_visible:
+                self._show_prev_window()
+            else:
+                self._render_prev()
+        else:
+            if self._prev_visible:
+                self._hide_prev_window()
+
+    def _apply_window_clickthrough(self, win, enabled: bool):
+        if sys.platform != "win32" or not self._get_top_hwnd or win is None:
+            return
+        hwnd = self._get_top_hwnd(win)
+        if not hwnd:
+            return
+        try:
+            user32 = ctypes.windll.user32
+            user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            user32.GetWindowLongW.restype = ctypes.c_long
+            user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+            user32.SetWindowLongW.restype = ctypes.c_long
+            user32.SetWindowPos.argtypes = [
+                ctypes.c_void_p, ctypes.c_void_p,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                ctypes.c_uint,
+            ]
+            user32.SetWindowPos.restype = ctypes.c_int
+            style = user32.GetWindowLongW(hwnd, -20)
+            if enabled:
+                new_style = style | 0x00080000 | 0x00000020
+            else:
+                new_style = (style | 0x00080000) & ~0x00000020
+            user32.SetWindowLongW(hwnd, -20, new_style)
+            user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0004 | 0x0010 | 0x0020)
+        except Exception:
+            pass
+
+    def show(self):
+        if self.visible:
+            return
+        self.visible = True
+        self._apply_geometry()
+        try:
+            if self._set_taskbar_visibility:
+                self._set_taskbar_visibility(self.window, show=False)
+            self.window.deiconify()
+            self.window.update_idletasks()
+            if self._set_taskbar_visibility:
+                self._set_taskbar_visibility(self.window, show=False)
+            self.window.attributes("-topmost", bool(self._topmost_enabled))
+            if self._topmost_enabled:
+                self.window.lift()
+        except Exception:
+            pass
+        self._apply_window_clickthrough(self.window, self.clickthrough)
+        self._render()
+
+    def _show_prev_window(self):
+        if self._prev_visible:
+            return
+        self._prev_visible = True
+        self._apply_prev_geometry()
+        try:
+            if self._set_taskbar_visibility:
+                self._set_taskbar_visibility(self.prev_window, show=False)
+            self.prev_window.deiconify()
+            self.prev_window.update_idletasks()
+            if self._set_taskbar_visibility:
+                self._set_taskbar_visibility(self.prev_window, show=False)
+            self.prev_window.attributes("-topmost", bool(self._topmost_enabled))
+            if self._topmost_enabled:
+                self.prev_window.lift()
+        except Exception:
+            pass
+        self._apply_window_clickthrough(self.prev_window, self.clickthrough)
+        self._render_prev()
+
+    def _hide_prev_window(self):
+        if not self._prev_visible:
+            return
+        self._prev_visible = False
+        try:
+            self.prev_window.withdraw()
+        except Exception:
+            pass
+
+    def hide(self):
+        self._hide_prev_window()
+        if not self.visible:
+            return
+        self.visible = False
+        if self._anim_after_id is not None:
+            try:
+                self.window.after_cancel(self._anim_after_id)
+            except Exception:
+                pass
+            self._anim_after_id = None
+        try:
+            self.window.withdraw()
+        except Exception:
+            pass
+
+    def cleanup(self):
+        self.hide()
+        for pres in (self._presenter, self._prev_presenter):
+            try:
+                pres.cleanup()
+            except Exception:
+                pass
+        for win in (self.window, self.prev_window):
+            try:
+                if win and win.winfo_exists():
+                    win.destroy()
+            except Exception:
+                pass
+
+    def set_enabled(self, enabled: bool):
+        flag = bool(enabled)
+        if flag == self.enabled:
+            return
+        self.enabled = flag
+        if self.enabled and self._last_snap is not None:
+            self.update_from_snapshot(self._last_snap, active_roster_fn=self._last_roster_fn)
+        else:
+            self._apply_preview_if_needed()
+            self._sync_visibility()
+
+    def set_layout_mode(self, layout_mode: str):
+        _raw = str(layout_mode or "grouped").strip().lower()
+        norm = _raw if _raw in ("grouped", "split", "current_only") else "grouped"
+        if norm == self.layout_mode:
+            return
+        self.layout_mode = norm
+        self._recompute_turn_layout(snap_positions=True)
+        self._apply_geometry()
+        self._apply_prev_geometry()
+        self._sync_visibility()
+
+    def set_parent_classic_active(self, active: bool):
+        flag = bool(active)
+        if flag == self._parent_classic_active:
+            return
+        self._parent_classic_active = flag
+        self._sync_visibility()
+
+    def set_settings_open(self, is_open: bool):
+        flag = bool(is_open)
+        if flag == self._settings_open:
+            return
+        self._settings_open = flag
+        if self._last_snap is not None:
+            self.update_from_snapshot(self._last_snap, active_roster_fn=self._last_roster_fn)
+        else:
+            self._apply_preview_if_needed()
+            self._sync_visibility()
+
+    def set_topmost(self, enabled: bool):
+        self._topmost_enabled = bool(enabled)
+        for vis, win in ((self.visible, self.window), (self._prev_visible, self.prev_window)):
+            if not vis:
+                continue
+            try:
+                win.attributes("-topmost", self._topmost_enabled)
+                if self._topmost_enabled:
+                    win.lift()
+                else:
+                    win.lower()
+            except Exception:
+                pass
+
+    def lift_topmost(self):
+        if not self._topmost_enabled or self.clickthrough:
+            return
+        for vis, win in ((self.visible, self.window), (self._prev_visible, self.prev_window)):
+            if not vis:
+                continue
+            try:
+                win.attributes("-topmost", True)
+                win.lift()
+            except Exception:
+                pass
+
+    def set_clickthrough(self, enabled: bool):
+        self.clickthrough = bool(enabled)
+        self._apply_window_clickthrough(self.window, self.clickthrough)
+        self._apply_window_clickthrough(self.prev_window, self.clickthrough)
+        if self.visible:
+            self._render()
+        if self._prev_visible:
+            self._render_prev()
+
+    def set_scale_percent(self, scale_percent: int):
+        new_pct = clamp_scale_percent(scale_percent)
+        if new_pct == self.scale_percent:
+            return
+        old_win_w = self.win_width
+        right_anchor = self.pos_x + old_win_w
+        prev_right_anchor = self.prev_pos_x + old_win_w
+        self.scale_percent = new_pct
+        self._init_scaled_metrics(self.screen_w, self.screen_h)
+        self._card_bg_cache.clear()
+        self._text_sprite_cache.clear()
+        self._delta_sprite_cache.clear()
+        self.pos_x = max(
+            -self.win_width + 60,
+            min(self.screen_w - self.win_width - 4, right_anchor - self.win_width),
+        )
+        self.pos_y = max(0, min(self.screen_h - 60, self.pos_y))
+        self.prev_pos_x = max(
+            -self.win_width + 60,
+            min(self.screen_w - self.win_width - 4, prev_right_anchor - self.win_width),
+        )
+        self.prev_pos_y = max(0, min(self.screen_h - 60, self.prev_pos_y))
+        self._recompute_turn_layout(snap_positions=True)
+        self._apply_geometry()
+        self._apply_prev_geometry()
+        if self.visible:
+            self._render()
+        if self._prev_visible:
+            self._render_prev()
+
+    def on_new_fight_start(self):
+        self._inspected_char = None
+        self._turn_order = []
+        self._turns_data = {}
+        self._turn_widths.clear()
+        self._turn_heights.clear()
+        self._turn_icon_sizes.clear()
+        self._turn_target_y.clear()
+        self._turn_cur_y.clear()
+        self._turn_disp_total.clear()
+        self._turn_disp_single.clear()
+        self._skill_disp_dmg.clear()
+        self._turn_hit_pulse.clear()
+        self._skill_hit_pulse.clear()
+        self._icon_target_x.clear()
+        self._icon_cur_x.clear()
+        self._turn_blur_ttl.clear()
+        self._seen_turn_keys.clear()
+        self._prev_char_rendered = None
+        self._floating_delta_val = 0
+        self._floating_delta_age = 999.0
+
+    def inspect_char(self, char_name: str):
+        """Inspeciona imediatamente os 2 turnos de um aliado clicado na barra do Modo Padrão."""
+        cleaned = str(char_name or "").strip()
+        self._inspected_char = cleaned if cleaned else None
+        if self._last_snap is not None:
+            self.update_from_snapshot(self._last_snap, active_roster_fn=self._last_roster_fn)
+
+    def _pick_ally(self, data_ctx: dict, active_roster: set, snap: dict = None):
+        roster_set = set(active_roster or ())
+        dmg_map = data_ctx.get("damage") or {}
+
+        if snap and bool(snap.get("is_combat_active")) and not bool(snap.get("fight_ended")):
+            actor = snap.get("active_turn_actor")
+            actor_seq = int(snap.get("active_turn_actor_seq") or 0)
+            if actor and actor_seq > self._last_seen_turn_actor_seq:
+                self._last_seen_turn_actor_seq = actor_seq
+                if actor in roster_set:
+                    self._auto_active_char = actor
+                    self._inspected_char = None
+
+        if self._inspected_char and (self._inspected_char in roster_set or self._inspected_char in dmg_map):
+            return self._inspected_char
+
+        if self._auto_active_char and (self._auto_active_char in roster_set or self._auto_active_char in dmg_map):
+            return self._auto_active_char
+
+        if roster_set:
+            ranked = sorted(
+                roster_set,
+                key=lambda c: (-sum(int(v) for v in (dmg_map.get(c) or {}).values() if int(v) > 0), c.lower()),
+            )
+            return ranked[0]
+        return None
+
+    def _compute_single_row_metrics(self, num_skills: int):
+        n = max(1, int(num_skills))
+        max_inner = self.card_max_w - (self.card_pad_x * 2)
+        icon_size = self.icon_base_size
+        icon_gap = self.icon_gap
+        needed_inner = n * icon_size + max(0, n - 1) * icon_gap
+        if needed_inner > max_inner:
+            icon_gap = max(2, int(round((4 if n <= 12 else 3) * self.cards_scale)))
+            avail = max_inner - max(0, n - 1) * icon_gap
+            icon_size = max(self.icon_min_size, avail // n)
+            needed_inner = n * icon_size + max(0, n - 1) * icon_gap
+        card_w = max(self.card_min_w, min(self.card_max_w, needed_inner + (self.card_pad_x * 2)))
+        card_h = self.card_header_h + icon_size + self.icon_label_h + self.card_pad_bottom
+        return int(card_w), int(card_h), int(icon_size), int(icon_gap)
+
+    def _extract_turns_for_char(self, data_ctx: dict, char_name: str):
+        if not char_name:
+            return [], {}
+        damage_by_turn = (data_ctx.get("damage") or {}).get(char_name) or {}
+        skills_by_turn = (data_ctx.get("skill_damage") or {}).get(char_name) or {}
+        hits_by_turn = (data_ctx.get("skill_hits") or {}).get(char_name) or {}
+        targets_by_turn = (data_ctx.get("target_damage") or {}).get(char_name) or {}
+
+        all_turns = {}
+        turn_indices = sorted(set(damage_by_turn.keys()) | set(skills_by_turn.keys()), reverse=True)
+        for t_idx in turn_indices:
+            t_skills = skills_by_turn.get(t_idx) or {}
+            t_hits = hits_by_turn.get(t_idx) or {}
+            t_targets = targets_by_turn.get(t_idx) or {}
+            t_total = int(damage_by_turn.get(t_idx, 0))
+            if t_total <= 0 and t_skills:
+                t_total = sum(int(v) for v in t_skills.values())
+            if t_total <= 0:
+                continue
+            turn_single_max = max((int(v) for v in t_targets.values()), default=t_total)
+            if t_skills:
+                ranked_skills = sorted(
+                    (
+                        (sk, int(val), max(1, int(t_hits.get(sk, 1))))
+                        for sk, val in t_skills.items()
+                        if int(val) > 0
+                    ),
+                    key=lambda item: (-item[1], item[0]),
+                )
+            else:
+                ranked_skills = [("Dano", t_total, 1)]
+            all_turns[t_idx] = {
+                "total": t_total,
+                "single_max": turn_single_max,
+                "skills": ranked_skills,
+            }
+
+        visible_order = [t for t in turn_indices if t in all_turns][:CLASSIC_MAX_VISIBLE_TURNS]
+        visible_turns = {t: all_turns[t] for t in visible_order}
+        return visible_order, visible_turns
+
+    def _apply_preview_if_needed(self):
+        if self._is_combat_active or not self._settings_open:
+            return
+        self._is_preview_mode = True
+        self.active_char = None
+        self.active_breed_id = None
+        self._turn_order = list(self._DEMO_TURNS_ORDER)
+        self._turns_data = {
+            t: {
+                "total": d["total"],
+                "single_max": d["single_max"],
+                "skills": list(d["skills"]),
+            }
+            for t, d in self._DEMO_TURNS_DATA.items()
+        }
+        self._recompute_turn_layout(snap_positions=True)
+
+    def _recompute_turn_layout(self, snap_positions: bool = False):
+        acc_y = 0.0
+        for t_idx in self._turn_order:
+            t_info = self._turns_data[t_idx]
+            skills = t_info["skills"]
+            card_w, card_h, icon_sz, icon_gap = self._compute_single_row_metrics(len(skills))
+            self._turn_widths[t_idx] = card_w
+            self._turn_heights[t_idx] = card_h
+            self._turn_icon_sizes[t_idx] = icon_sz
+            self._turn_target_y[t_idx] = acc_y
+            if snap_positions or t_idx not in self._turn_cur_y:
+                self._turn_cur_y[t_idx] = acc_y
+            self._turn_disp_total[t_idx] = float(t_info["total"]) if snap_positions else self._turn_disp_total.get(t_idx, float(t_info["total"]))
+            self._turn_disp_single[t_idx] = float(t_info["single_max"]) if snap_positions else self._turn_disp_single.get(t_idx, float(t_info["single_max"]))
+
+            n_sk = len(skills)
+            row_w = n_sk * icon_sz + max(0, n_sk - 1) * icon_gap
+            start_x = card_w - self.card_pad_x - row_w
+            for idx_sk, (sk_name, sk_dmg, _sk_hits) in enumerate(skills):
+                skey = (t_idx, sk_name)
+                tx = float(start_x + idx_sk * (icon_sz + icon_gap))
+                self._icon_target_x[skey] = tx
+                if snap_positions or skey not in self._icon_cur_x:
+                    self._icon_cur_x[skey] = tx
+                if snap_positions or skey not in self._skill_disp_dmg:
+                    self._skill_disp_dmg[skey] = float(sk_dmg)
+
+            acc_y += card_h + self.card_gap
+
+        if self._turn_order:
+            if self.layout_mode in ("split", "current_only"):
+                h0 = self._turn_heights.get(self._turn_order[0], self._sc(76, 52))
+                self.cur_height = max(self.top_y + self._sc(48, 34), min(int(math.ceil(self.top_y + h0 + self.shadow_pad * 2)), self.single_card_max_h))
+                if self.layout_mode == "split" and len(self._turn_order) >= 2:
+                    h1 = self._turn_heights.get(self._turn_order[1], self._sc(76, 52))
+                    self.prev_cur_height = max(self.top_y + self._sc(48, 34), min(int(math.ceil(self.top_y + h1 + self.shadow_pad * 2)), self.single_card_max_h))
+                else:
+                    self.prev_cur_height = self.single_card_max_h
+            else:
+                content_h = int(math.ceil(self.top_y + acc_y + self.shadow_pad))
+                self.cur_height = max(self.top_y + self._sc(48, 34), min(content_h, self.max_height))
+        else:
+            content_h = self.top_y + self._sc(52, 36) + self.shadow_pad
+            self.cur_height = max(self.top_y + self._sc(48, 34), min(content_h, self.single_card_max_h if self.layout_mode in ("split", "current_only") else self.max_height))
+
+    def update_from_snapshot(self, snap: dict, active_roster_fn=None):
+        """Atualiza o estado visual dos 2 cards a partir do snapshot do motor."""
+        self._last_snap = snap
+        self._last_roster_fn = active_roster_fn
+
+        cur_dmg_map = snap.get("damage") or {}
+        cur_has_dmg = any(
+            sum(int(v) for v in (t_map or {}).values() if int(v) > 0) > 0
+            for t_map in cur_dmg_map.values()
+        )
+        is_active = (bool(snap.get("is_combat_active")) or cur_has_dmg) and not bool(snap.get("fight_ended"))
+        self._is_combat_active = is_active
+
+        if not self._should_be_visible():
+            if not is_active:
+                self._inspected_char = None
+            if self.visible:
+                self.hide()
+            return
+
+        if not is_active:
+            # Configurações aberta fora de combate -> prévia arrastável (última luta real ou demo)
+            self._is_preview_mode = True
+            lfd = snap.get("last_fight_data")
+            used_last = False
+            if isinstance(lfd, dict) and lfd.get("damage"):
+                last_roster = (
+                    active_roster_fn(lfd, full_snap=snap)
+                    if active_roster_fn
+                    else set(lfd.get("current_combatants") or ())
+                )
+                prev_char = self._pick_ally(lfd, last_roster, snap=None)
+                if prev_char:
+                    ord_l, turns_l = self._extract_turns_for_char(lfd, prev_char)
+                    if len(ord_l) >= 2:
+                        char_class_map = {**(snap.get("character_class") or {}), **(lfd.get("character_class") or {})}
+                        self.active_char = prev_char
+                        self.active_breed_id = char_class_map.get(prev_char)
+                        self._turn_order = ord_l
+                        self._turns_data = turns_l
+                        self._recompute_turn_layout(snap_positions=True)
+                        used_last = True
+            if not used_last:
+                self._apply_preview_if_needed()
+            self._apply_geometry()
+            self._apply_prev_geometry()
+            self._sync_visibility()
+            return
+
+        # Em combate ao vivo
+        self._is_preview_mode = False
+        active_roster = (
+            active_roster_fn(snap, full_snap=snap)
+            if active_roster_fn
+            else set(snap.get("current_combatants") or ())
+        )
+        char_name = self._pick_ally(snap, active_roster, snap=snap)
+        char_class_map = snap.get("character_class") or {}
+        self.active_char = char_name
+        self.active_breed_id = char_class_map.get(char_name) if char_name else None
+
+        new_order, new_turns = self._extract_turns_for_char(snap, char_name)
+        char_changed = (char_name != self._prev_char_rendered)
+        self._prev_char_rendered = char_name
+
+        if char_changed:
+            self._turn_order = list(new_order)
+            self._turns_data = dict(new_turns)
+            self._turn_cur_y.clear()
+            self._turn_target_y.clear()
+            self._turn_disp_total.clear()
+            self._turn_disp_single.clear()
+            self._skill_disp_dmg.clear()
+            self._turn_hit_pulse.clear()
+            self._skill_hit_pulse.clear()
+            self._icon_target_x.clear()
+            self._icon_cur_x.clear()
+            self._turn_blur_ttl.clear()
+            self._seen_turn_keys = set(new_order)
+            self._floating_delta_val = 0
+            self._floating_delta_age = 999.0
+            self._recompute_turn_layout(snap_positions=True)
+            self._apply_geometry()
+            self._apply_prev_geometry()
+            self._sync_visibility()
+            return
+
+        prev_turns_data = self._turns_data
+        prev_order = self._turn_order
+        any_anim = False
+
+        # Detecta entrada de novo turno (slide-in + blur rápido nos anteriores)
+        new_top_turn = bool(new_order and (not prev_order or new_order[0] not in self._seen_turn_keys))
+        if new_top_turn:
+            for old_t in prev_order:
+                if old_t in new_turns:
+                    self._turn_blur_ttl[old_t] = 0.24
+                    any_anim = True
+
+        self._turn_order = list(new_order)
+        self._turns_data = dict(new_turns)
+
+        acc_y = 0.0
+        for idx_t, t_idx in enumerate(self._turn_order):
+            t_info = self._turns_data[t_idx]
+            skills = t_info["skills"]
+            card_w, card_h, icon_sz, icon_gap = self._compute_single_row_metrics(len(skills))
+            self._turn_widths[t_idx] = card_w
+            self._turn_heights[t_idx] = card_h
+            self._turn_icon_sizes[t_idx] = icon_sz
+            self._turn_target_y[t_idx] = acc_y
+
+            if t_idx not in self._seen_turn_keys:
+                self._seen_turn_keys.add(t_idx)
+                self._turn_cur_y[t_idx] = -float(card_h) if idx_t == 0 else acc_y
+                self._turn_disp_total[t_idx] = 0.0
+                self._turn_disp_single[t_idx] = 0.0
+                self._turn_hit_pulse[t_idx] = 1.0
+                if idx_t == 0 and t_info["total"] > 0:
+                    self._floating_delta_val = int(t_info["total"])
+                    self._floating_delta_age = 0.0
+                any_anim = True
+            else:
+                prev_t = prev_turns_data.get(t_idx)
+                if prev_t and t_info["total"] > prev_t["total"]:
+                    self._turn_hit_pulse[t_idx] = 1.0
+                    if idx_t == 0:
+                        self._floating_delta_val = int(t_info["total"] - prev_t["total"])
+                        self._floating_delta_age = 0.0
+                    any_anim = True
+                if abs(self._turn_cur_y.get(t_idx, acc_y) - acc_y) > 0.5:
+                    any_anim = True
+
+            prev_sk_map = {sk: (d, h) for sk, d, h in (prev_turns_data.get(t_idx, {}).get("skills") or [])}
+            n_sk = len(skills)
+            row_w = n_sk * icon_sz + max(0, n_sk - 1) * icon_gap
+            start_x = card_w - self.card_pad_x - row_w
+            for idx_sk, (sk_name, sk_dmg, sk_hits) in enumerate(skills):
+                skey = (t_idx, sk_name)
+                tx = float(start_x + idx_sk * (icon_sz + icon_gap))
+                self._icon_target_x[skey] = tx
+                if skey not in self._icon_cur_x:
+                    self._icon_cur_x[skey] = tx + self._sc(14, 8)
+                    self._skill_disp_dmg[skey] = 0.0
+                    self._skill_hit_pulse[skey] = 1.0
+                    any_anim = True
+                else:
+                    old_d, old_h = prev_sk_map.get(sk_name, (0, 0))
+                    if sk_dmg > old_d or sk_hits > old_h:
+                        self._skill_hit_pulse[skey] = 1.0
+                        any_anim = True
+                    if abs(self._icon_cur_x[skey] - tx) > 0.5:
+                        any_anim = True
+
+            acc_y += card_h + self.card_gap
+
+        # Limpa chaves fora dos 2 turnos visíveis
+        vis_set = set(self._turn_order)
+        for d_map in (self._turn_cur_y, self._turn_target_y, self._turn_disp_total, self._turn_disp_single, self._turn_hit_pulse, self._turn_blur_ttl):
+            for k in list(d_map.keys()):
+                if k not in vis_set:
+                    d_map.pop(k, None)
+        for d_map in (self._icon_cur_x, self._icon_target_x, self._skill_disp_dmg, self._skill_hit_pulse):
+            for k in list(d_map.keys()):
+                if k[0] not in vis_set:
+                    d_map.pop(k, None)
+
+        if self._turn_order:
+            if self.layout_mode in ("split", "current_only"):
+                h0 = self._turn_heights.get(self._turn_order[0], self._sc(76, 52))
+                self.cur_height = max(self.top_y + self._sc(48, 34), min(int(math.ceil(self.top_y + h0 + self.shadow_pad * 2)), self.single_card_max_h))
+                if self.layout_mode == "split" and len(self._turn_order) >= 2:
+                    h1 = self._turn_heights.get(self._turn_order[1], self._sc(76, 52))
+                    self.prev_cur_height = max(self.top_y + self._sc(48, 34), min(int(math.ceil(self.top_y + h1 + self.shadow_pad * 2)), self.single_card_max_h))
+            else:
+                content_h = int(math.ceil(self.top_y + acc_y + self.shadow_pad))
+                self.cur_height = max(self.top_y + self._sc(48, 34), min(content_h, self.max_height))
+        else:
+            content_h = self.top_y + self._sc(52, 36) + self.shadow_pad
+            self.cur_height = max(self.top_y + self._sc(48, 34), min(content_h, self.single_card_max_h if self.layout_mode in ("split", "current_only") else self.max_height))
+        self._apply_geometry()
+        self._apply_prev_geometry()
+        self._sync_visibility()
+        if any_anim and self.visible:
+            self._schedule_anim()
+
+    def _schedule_anim(self):
+        if self._anim_after_id is None and self.visible:
+            self._last_anim_ts = time.perf_counter()
+            self._anim_after_id = self.window.after(MONO_ANIM_INTERVAL_MS, self._anim_step)
+
+    def _step_animations_dt(self, dt: float):
+        dt = max(0.004, min(0.05, float(dt)))
+        pos_factor = 1.0 - pow(1e-7, dt)
+        num_factor = 1.0 - pow(1e-8, dt)
+        still_animating = False
+        needs_recompose = False
+
+        if self._floating_delta_age < self._floating_delta_dur:
+            self._floating_delta_age += dt
+            needs_recompose = True
+            if self._floating_delta_age < self._floating_delta_dur:
+                still_animating = True
+
+        for t_idx in self._turn_order:
+            target_y = self._turn_target_y.get(t_idx, 0.0)
+            cur_y = self._turn_cur_y.get(t_idx, target_y)
+            dy = target_y - cur_y
+            if abs(dy) > 0.4:
+                self._turn_cur_y[t_idx] = cur_y + dy * pos_factor
+                still_animating = True
+                needs_recompose = True
+            elif cur_y != target_y:
+                self._turn_cur_y[t_idx] = target_y
+                needs_recompose = True
+
+            t_info = self._turns_data[t_idx]
+            target_t = t_info["total"]
+            cur_t = self._turn_disp_total.get(t_idx, float(target_t))
+            dt_val = target_t - cur_t
+            if abs(dt_val) > max(1.0, abs(target_t) * 0.0015):
+                self._turn_disp_total[t_idx] = cur_t + dt_val * num_factor
+                still_animating = True
+                needs_recompose = True
+            elif cur_t != float(target_t):
+                self._turn_disp_total[t_idx] = float(target_t)
+                needs_recompose = True
+
+            target_s = t_info["single_max"]
+            cur_s = self._turn_disp_single.get(t_idx, float(target_s))
+            ds_val = target_s - cur_s
+            if abs(ds_val) > max(1.0, abs(target_s) * 0.0015):
+                self._turn_disp_single[t_idx] = cur_s + ds_val * num_factor
+                still_animating = True
+                needs_recompose = True
+            elif cur_s != float(target_s):
+                self._turn_disp_single[t_idx] = float(target_s)
+                needs_recompose = True
+
+            for sk_name, sk_dmg, _sk_hits in t_info["skills"]:
+                skey = (t_idx, sk_name)
+                cur_sk = self._skill_disp_dmg.get(skey, float(sk_dmg))
+                dsk = sk_dmg - cur_sk
+                if abs(dsk) > max(1.0, abs(sk_dmg) * 0.002):
+                    self._skill_disp_dmg[skey] = cur_sk + dsk * num_factor
+                    still_animating = True
+                    needs_recompose = True
+                elif cur_sk != float(sk_dmg):
+                    self._skill_disp_dmg[skey] = float(sk_dmg)
+                    needs_recompose = True
+
+        for t_idx in list(self._turn_hit_pulse.keys()):
+            rem = self._turn_hit_pulse[t_idx] - (dt / 0.22)
+            needs_recompose = True
+            if rem > 0.004:
+                self._turn_hit_pulse[t_idx] = rem
+                still_animating = True
+            else:
+                self._turn_hit_pulse.pop(t_idx, None)
+
+        for skey in list(self._skill_hit_pulse.keys()):
+            rem = self._skill_hit_pulse[skey] - (dt / 0.25)
+            needs_recompose = True
+            if rem > 0.004:
+                self._skill_hit_pulse[skey] = rem
+                still_animating = True
+            else:
+                self._skill_hit_pulse.pop(skey, None)
+
+        for t_idx in list(self._turn_blur_ttl.keys()):
+            rem = self._turn_blur_ttl[t_idx] - dt
+            if rem > 0:
+                self._turn_blur_ttl[t_idx] = rem
+                still_animating = True
+            else:
+                self._turn_blur_ttl.pop(t_idx, None)
+                needs_recompose = True
+
+        for key, tx in self._icon_target_x.items():
+            cx = self._icon_cur_x.get(key)
+            if cx is None:
+                self._icon_cur_x[key] = tx
+                needs_recompose = True
+                continue
+            dx = tx - cx
+            if abs(dx) > 0.4:
+                self._icon_cur_x[key] = cx + dx * pos_factor
+                still_animating = True
+                needs_recompose = True
+            elif cx != tx:
+                self._icon_cur_x[key] = tx
+                needs_recompose = True
+
+        return still_animating, needs_recompose
+
+    def _anim_step(self):
+        self._anim_after_id = None
+        if not self.visible:
+            return
+        now = time.perf_counter()
+        dt = now - self._last_anim_ts
+        self._last_anim_ts = now
+        still_animating, needs_recompose = self._step_animations_dt(dt)
+        if needs_recompose:
+            self._render()
+            if self._prev_visible:
+                self._render_prev()
+        if still_animating:
+            self._anim_after_id = self.window.after(MONO_ANIM_INTERVAL_MS, self._anim_step)
+
+    def _get_turn_theme(self, turn_idx: int):
+        idx = max(0, int(turn_idx) - 1) % len(TURN_THEMES)
+        return TURN_THEMES[idx]
+
+    def _get_turn_card_pil(self, width: int, height: int, turn_idx: int) -> Image.Image:
+        key = (width, height, turn_idx, self.cards_scale)
+        cached = self._card_bg_cache.get(key)
+        if cached is not None:
+            return cached
+
+        accent, badge_fg = self._get_turn_theme(turn_idx)
+        pad = self.shadow_pad
+        fw, fh = width + pad * 2, height + pad * 2
+        rad = self.card_radius
+
+        out = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+
+        shad = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+        ImageDraw.Draw(shad).rounded_rectangle(
+            (pad, pad + self._sc(2, 1), pad + width - 1, pad + height + self._sc(1, 1)),
+            radius=rad,
+            fill=(0, 0, 0, 155),
+        )
+        shad = _fast_blur(shad, max(2.0, 3.8 * self.cards_scale))
+        out = Image.alpha_composite(out, shad)
+
+        s2w, s2h = width * 2, height * 2
+        big_m = Image.new("L", (s2w, s2h), 0)
+        ImageDraw.Draw(big_m).rounded_rectangle((0, 0, s2w - 1, s2h - 1), radius=rad * 2, fill=255)
+        card_mask = big_m.resize((width, height), Image.Resampling.LANCZOS)
+
+        body = Image.new("RGBA", (width, height), MONO_COLOR_CARD_BG)
+        card_clipped = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        card_clipped.paste(body, (0, 0), mask=card_mask)
+
+        strip_w = max(2, self._sc(3, 2))
+        left_strip = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        ImageDraw.Draw(left_strip).rectangle((0, 0, strip_w - 1, height), fill=(*accent, 248))
+        strip_clipped = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        strip_clipped.paste(left_strip, (0, 0), mask=card_mask)
+        card_clipped = Image.alpha_composite(card_clipped, strip_clipped)
+
+        denom = max(1, width - 1)
+        border_px = []
+        for x in range(width):
+            t = min(1.0, (x / denom) * 2.2)
+            col = _lerp_rgb(accent, MONO_COLOR_CARD_BORDER[:3], t)
+            a = int(235 - t * 60)
+            border_px.append((*col, a))
+        border_img = _h_gradient_rgba(width, height, border_px)
+
+        s2iw, s2ih = (width - 2) * 2, (height - 2) * 2
+        big_in = Image.new("L", (s2iw, s2ih), 0)
+        ImageDraw.Draw(big_in).rounded_rectangle((0, 0, s2iw - 1, s2ih - 1), radius=max(2, (rad - 1) * 2), fill=255)
+        in_mask = big_in.resize((width - 2, height - 2), Image.Resampling.LANCZOS)
+        ring = card_mask.copy()
+        ring.paste(0, (1, 1), mask=in_mask)
+        border_clipped = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        border_clipped.paste(border_img, (0, 0), mask=ring)
+        card_clipped = Image.alpha_composite(card_clipped, border_clipped)
+
+        out.alpha_composite(card_clipped, (pad, pad))
+
+        bw = self._sc(18 if int(turn_idx) < 10 else 22, 14)
+        bh = self._sc(13, 10)
+        bx = pad + self._sc(7, 5)
+        by = pad + self._sc(7, 5)
+        badge_img = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+        ImageDraw.Draw(badge_img).rounded_rectangle(
+            (0, 0, bw - 1, bh - 1), radius=self._sc(3, 2), fill=(*accent, 255)
+        )
+        b_font = _FontCache.get("ui_bold", self._sc(9, 7))
+        ImageDraw.Draw(badge_img).text((bw // 2, bh // 2), f"T{turn_idx}", font=b_font, fill=(*badge_fg, 255), anchor="mm")
+        out.alpha_composite(badge_img, (bx, by))
+
+        if len(self._card_bg_cache) > 64:
+            self._card_bg_cache.clear()
+        self._card_bg_cache[key] = out
+        return out
+
+    def _draw_shadow_text(
+        self,
+        canvas_img: Image.Image,
+        x: float,
+        y: float,
+        text: str,
+        font,
+        fill_rgb,
+        anchor: str = "mm",
+        blur_shadow: float = 0.8,
+        shadow_alpha: int = 210,
+        glow_mode: str = "",
+        scale: float = 1.0,
+    ):
+        ix, iy = int(round(x)), int(round(y))
+        eff_scale = self.cards_scale
+        scaled_blur = round(blur_shadow * eff_scale, 1)
+        key = (text, id(font), tuple(fill_rgb), scaled_blur, int(shadow_alpha), anchor, glow_mode, round(eff_scale, 3))
+        cached = self._text_sprite_cache.get(key)
+        if cached is not None:
+            self._text_sprite_cache.move_to_end(key)
+        else:
+            tmp = ImageDraw.Draw(Image.new("RGBA", (4, 4), (0, 0, 0, 0)))
+            bb = tmp.textbbox((0, 0), text, font=font, anchor=anchor)
+            glow_pad = max(5, int(round(7 * eff_scale))) if glow_mode == "icon_dmg" else 0
+            pad = int(math.ceil(scaled_blur * 2.5)) + glow_pad + 3
+            pw = max(4, (bb[2] - bb[0]) + pad * 2)
+            ph = max(4, (bb[3] - bb[1]) + pad * 2)
+            ox = pad - bb[0]
+            oy = pad - bb[1]
+            sprite = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+
+            if glow_mode == "icon_dmg":
+                ig = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+                ImageDraw.Draw(ig).text((ox, oy), text, font=font, fill=(246, 212, 118, 130), anchor=anchor)
+                ig = _fast_blur(ig, max(1.0, 1.8 * eff_scale))
+                sprite = Image.alpha_composite(sprite, ig)
+
+            sh = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+            sh_dy = max(1, int(round(1.2 * eff_scale)))
+            ImageDraw.Draw(sh).text((ox, oy + sh_dy), text, font=font, fill=(0, 0, 0, shadow_alpha), anchor=anchor)
+            if scaled_blur >= 0.4:
+                sh = _fast_blur(sh, scaled_blur)
+            sprite = Image.alpha_composite(sprite, sh)
+            ImageDraw.Draw(sprite).text((ox, oy), text, font=font, fill=(*fill_rgb, 255), anchor=anchor)
+            cached = (sprite, ox, oy)
+            self._text_sprite_cache[key] = cached
+            if len(self._text_sprite_cache) > 384:
+                self._text_sprite_cache.popitem(last=False)
+
+        sprite, ox, oy = cached
+        if abs(scale - 1.0) > 0.008:
+            nw = max(4, int(round(sprite.width * scale)))
+            nh = max(4, int(round(sprite.height * scale)))
+            sprite = sprite.resize((nw, nh), Image.Resampling.BILINEAR)
+            ox = int(round(ox * scale))
+            oy = int(round(oy * scale))
+
+        dx = ix - ox
+        dy = iy - oy
+        sx0 = max(0, -dx)
+        sy0 = max(0, -dy)
+        sx1 = min(sprite.width, canvas_img.width - dx)
+        sy1 = min(sprite.height, canvas_img.height - dy)
+        if sx1 > sx0 and sy1 > sy0:
+            canvas_img.alpha_composite(
+                sprite,
+                dest=(max(0, dx), max(0, dy)),
+                source=(sx0, sy0, sx1, sy1),
+            )
+
+    def _draw_floating_delta(self, canvas_img: Image.Image, x: float, y: float, delta_val: int, font, stroke_w: int, prog_f: float, scale: float):
+        """Desenha +dano flutuante fora da caixa, acima do total do turno atual (1 sprite cacheado/hit)."""
+        key = (int(delta_val), id(font), int(stroke_w), round(self.cards_scale, 3))
+        cached = self._delta_sprite_cache.get(key)
+        if cached is not None:
+            self._delta_sprite_cache.move_to_end(key)
+        else:
+            txt = f"+{format_thousands_dot(delta_val)}"
+            tmp = ImageDraw.Draw(Image.new("RGBA", (4, 4), (0, 0, 0, 0)))
+            bb = tmp.textbbox((0, 0), txt, font=font, anchor="rm", stroke_width=stroke_w)
+            blur_r = round(1.0 * self.cards_scale, 1)
+            pad = int(math.ceil(blur_r * 2.5)) + stroke_w + 4
+            pw = max(4, (bb[2] - bb[0]) + pad * 2)
+            ph = max(4, (bb[3] - bb[1]) + pad * 2)
+            ox = pad - bb[0]
+            oy = pad - bb[1]
+            sp = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+            sh_off = max(1, self._sc(1, 1))
+            ImageDraw.Draw(sp).text(
+                (ox + sh_off, oy + sh_off), txt, font=font,
+                fill=(4, 5, 8, 195), anchor="rm",
+                stroke_width=stroke_w, stroke_fill=(4, 5, 8, 195) if stroke_w else None,
+            )
+            if blur_r > 0.2:
+                sp = _fast_blur(sp, blur_r)
+            ImageDraw.Draw(sp).text(
+                (ox, oy), txt, font=font, fill=(255, 234, 158, 255), anchor="rm",
+                stroke_width=stroke_w, stroke_fill=(4, 6, 10, 245) if stroke_w else None,
+            )
+            cached = (sp, ox, oy)
+            self._delta_sprite_cache[key] = cached
+            if len(self._delta_sprite_cache) > 32:
+                self._delta_sprite_cache.popitem(last=False)
+
+        sp_img, ox, oy = cached
+        alpha_mul = max(0.05, min(1.0, 1.0 - (prog_f * 0.72)))
+        if alpha_mul < 0.98:
+            r, g, b, a = sp_img.split()
+            a = a.point(lambda v, m=alpha_mul: int(v * m))
+            sp_img = Image.merge("RGBA", (r, g, b, a))
+        if abs(scale - 1.0) > 0.008:
+            sc = max(0.65, min(1.35, float(scale)))
+            nw = max(4, int(round(sp_img.width * sc)))
+            nh = max(4, int(round(sp_img.height * sc)))
+            sp_img = sp_img.resize((nw, nh), Image.Resampling.BILINEAR)
+            ox = int(round(ox * sc))
+            oy = int(round(oy * sc))
+        dx0 = int(round(x)) - ox
+        dy0 = int(round(y)) - oy
+        sx0 = max(0, -dx0)
+        sy0 = max(0, -dy0)
+        sx1 = min(sp_img.width, canvas_img.width - dx0)
+        sy1 = min(sp_img.height, canvas_img.height - dy0)
+        if sx1 > sx0 and sy1 > sy0:
+            canvas_img.alpha_composite(sp_img, dest=(max(0, dx0), max(0, dy0)), source=(sx0, sy0, sx1, sy1))
+
+    def _draw_single_turn_card(
+        self,
+        cards_target: Image.Image,
+        w: int,
+        h: int,
+        right_edge: int,
+        t_idx: int,
+        card_y: int,
+        f_turn_dmg,
+        f_turn_sub,
+        f_icon_dmg,
+        f_icon_hit,
+    ):
+        card_w = self._turn_widths.get(t_idx, self.card_min_w)
+        card_h = self._turn_heights.get(t_idx, self._sc(76, 52))
+        icon_sz = self._turn_icon_sizes.get(t_idx, self.icon_base_size)
+        card_x = right_edge - card_w
+
+        if card_y + card_h + self.shadow_pad <= 0 or card_y - self.shadow_pad >= h:
+            return
+
+        card_pil = self._get_turn_card_pil(card_w, card_h, t_idx)
+        px_dst = card_x - self.shadow_pad
+        py_dst = card_y - self.shadow_pad
+        sx0 = max(0, -px_dst)
+        sy0 = max(0, -py_dst)
+        sx1 = min(card_pil.width, w - px_dst)
+        sy1 = min(card_pil.height, h - py_dst)
+        if sx1 > sx0 and sy1 > sy0:
+            cards_target.alpha_composite(
+                card_pil,
+                dest=(max(0, px_dst), max(0, py_dst)),
+                source=(sx0, sy0, sx1, sy1),
+            )
+
+        t_info = self._turns_data[t_idx]
+        disp_turn_dmg = int(round(self._turn_disp_total.get(t_idx, t_info["total"])))
+        disp_turn_single = int(round(self._turn_disp_single.get(t_idx, t_info["single_max"])))
+        t_pulse = self._turn_hit_pulse.get(t_idx, 0.0)
+        t_scale = 1.0 + (0.08 * math.sin(t_pulse * math.pi)) if t_pulse > 0.004 else 1.0
+        t_col = _lerp_rgb(MONO_COLOR_TEXT_MAIN, (255, 232, 154), t_pulse * 0.55) if t_pulse > 0.004 else MONO_COLOR_TEXT_MAIN
+        self._draw_shadow_text(
+            cards_target, card_x + card_w - self._sc(8, 5), card_y + self._sc(11, 7),
+            f"{format_thousands_dot(disp_turn_dmg)} dano",
+            f_turn_dmg, t_col, anchor="rm", blur_shadow=0.45, shadow_alpha=225, scale=t_scale,
+        )
+        self._draw_shadow_text(
+            cards_target, card_x + card_w - self._sc(8, 5), card_y + self._sc(22, 15),
+            f"1 alvo : {format_thousands_dot(disp_turn_single)}",
+            f_turn_sub, MONO_COLOR_TEXT_MUTED, anchor="rm", blur_shadow=0.35, shadow_alpha=215,
+        )
+
+        iy = card_y + self.card_header_h
+        ic_pad = self.icon_manager.ICON_PAD
+        is_blurring = (self._turn_blur_ttl.get(t_idx, 0.0) > 0.0)
+
+        for sk_name, sk_dmg, sk_hits in t_info["skills"]:
+            skey = (t_idx, sk_name)
+            rel_x = self._icon_cur_x.get(skey)
+            if rel_x is None:
+                continue
+            ix = int(round(card_x + rel_x))
+            sk_pulse = self._skill_hit_pulse.get(skey, 0.0)
+            sk_ease = math.sin(sk_pulse * math.pi) if sk_pulse > 0.004 else 0.0
+            ic_pil = self.icon_manager.get_icon_pil(
+                sk_name, size=icon_sz, blurred=is_blurring, breed_id=self.active_breed_id
+            )
+            if sk_ease > 0.01 and not is_blurring:
+                ic_sc = 1.0 + (0.12 * sk_ease)
+                nw = max(4, int(round(ic_pil.width * ic_sc)))
+                nh = max(4, int(round(ic_pil.height * ic_sc)))
+                ic_draw = ic_pil.resize((nw, nh), Image.Resampling.BILINEAR)
+                dx0 = ix - ic_pad - ((nw - ic_pil.width) // 2)
+                dy0 = iy - ic_pad - ((nh - ic_pil.height) // 2)
+            else:
+                ic_draw = ic_pil
+                dx0 = ix - ic_pad
+                dy0 = iy - ic_pad
+            isx0 = max(0, -dx0)
+            isy0 = max(0, -dy0)
+            isx1 = min(ic_draw.width, w - dx0)
+            isy1 = min(ic_draw.height, h - dy0)
+            if isx1 > isx0 and isy1 > isy0:
+                cards_target.alpha_composite(
+                    ic_draw,
+                    dest=(max(0, dx0), max(0, dy0)),
+                    source=(isx0, isy0, isx1, isy1),
+                )
+
+            if sk_hits >= 2 and not is_blurring:
+                hkey = ("_hit_badge_", sk_hits, self.cards_scale)
+                hb_img = self._text_sprite_cache.get(hkey)
+                if hb_img is not None:
+                    self._text_sprite_cache.move_to_end(hkey)
+                else:
+                    bw = self._sc(14 if sk_hits < 10 else 17, 10)
+                    bh = self._sc(10, 7)
+                    hb_img = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+                    hbd = ImageDraw.Draw(hb_img)
+                    hbd.rounded_rectangle(
+                        (0, 0, bw - 1, bh - 1), radius=2,
+                        fill=(10, 12, 17, 235), outline=(146, 130, 84, 195), width=1,
+                    )
+                    hbd.text((bw // 2, bh // 2), f"x{sk_hits}", font=f_icon_hit, fill=(255, 252, 240, 255), anchor="mm")
+                    self._text_sprite_cache[hkey] = hb_img
+                    if len(self._text_sprite_cache) > 384:
+                        self._text_sprite_cache.popitem(last=False)
+                bx1 = ix + icon_sz - hb_img.width - 1
+                by1 = iy + icon_sz - hb_img.height - 1
+                if 0 <= bx1 and 0 <= by1 and bx1 + hb_img.width <= w and by1 + hb_img.height <= h:
+                    cards_target.alpha_composite(hb_img, (bx1, by1))
+
+            disp_sk_dmg = int(round(self._skill_disp_dmg.get(skey, sk_dmg)))
+            lbl_col = (140, 146, 158) if is_blurring else MONO_COLOR_TEXT_WHITE
+            lbl_sc = 1.0 + (0.15 * sk_ease) if sk_ease > 0.01 else 1.0
+            lbl_lift = int(round(sk_ease * self._sc(1.5, 1))) if sk_ease > 0.01 else 0
+            self._draw_shadow_text(
+                cards_target, ix + icon_sz // 2, iy + icon_sz + self._sc(7, 5) - lbl_lift,
+                format_compact_damage(disp_sk_dmg),
+                f_icon_dmg, lbl_col, anchor="mm", blur_shadow=0.45,
+                glow_mode="" if is_blurring else "icon_dmg", scale=lbl_sc,
+            )
+
+    def compose_frame(self) -> Image.Image:
+        w = self.win_width
+        is_single_win = self.layout_mode in ("split", "current_only")
+        max_h = self.single_card_max_h if is_single_win else self.max_height
+        h = max(self.top_y + self._sc(48, 34), min(int(self.cur_height), max_h))
+        frame = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        right_edge = w - self.right_pad
+        origin_y = self.top_y
+
+        f_turn_dmg = _FontCache.get("ui_black", self._sc(11, 8))
+        f_turn_sub = _FontCache.get("ui_semi", self._sc(8, 6))
+        f_icon_dmg = _FontCache.get("ui_bold", self._sc(8, 6))
+        f_icon_hit = _FontCache.get("ui_bold", self._sc(7, 6))
+        f_delta = _FontCache.get("ui_bold", self._sc(11, 8))
+        float_stroke = max(1, self._sc(1, 1))
+
+        # Faixa superior (fora da caixa): 100% limpa — apenas o +dano flutuante ao usar skill
+        if self._floating_delta_val > 0 and self._floating_delta_age < self._floating_delta_dur:
+            prog_f = self._floating_delta_age / self._floating_delta_dur
+            delta_y = origin_y - self._sc(6, 4) - (prog_f * self._sc(11, 7))
+            delta_sc = (0.86 + (prog_f / 0.18) * 0.24) if prog_f < 0.18 else (1.10 - ((prog_f - 0.18) / 0.82) * 0.14)
+            self._draw_floating_delta(
+                frame, right_edge - self._sc(8, 5), delta_y,
+                self._floating_delta_val, f_delta, float_stroke, prog_f, delta_sc,
+            )
+
+        turns_to_draw = self._turn_order[:1] if is_single_win else self._turn_order
+        clip_top = max(0, origin_y - self._sc(5, 3))
+        needs_card_clip = (not is_single_win) and any(
+            int(round(origin_y + self._turn_cur_y.get(t_idx, 0.0))) - self.shadow_pad < clip_top
+            for t_idx in turns_to_draw
+        )
+        cards_target = Image.new("RGBA", (w, h), (0, 0, 0, 0)) if needs_card_clip else frame
+
+        if not turns_to_draw:
+            card_w = self._sc(230, 156)
+            card_h = self._sc(40, 28)
+            card_x = right_edge - card_w
+            card_y = origin_y + 2
+            card_pil = self._get_turn_card_pil(card_w, card_h, 1)
+            cards_target.alpha_composite(card_pil, (card_x - self.shadow_pad, card_y - self.shadow_pad))
+            prompt_txt = f"Aguardando golpes · {self.active_char[:14]}" if self.active_char else "Aguardando golpes..."
+            f_prompt = _FontCache.get("ui_semi", self._sc(9, 7))
+            self._draw_shadow_text(
+                cards_target, card_x + card_w // 2 + self._sc(10, 6), card_y + card_h // 2 + 1,
+                prompt_txt, f_prompt, MONO_COLOR_TEXT_GOLD, anchor="mm", blur_shadow=0.8,
+            )
+        else:
+            for t_idx in turns_to_draw:
+                cy = origin_y if is_single_win else int(round(origin_y + self._turn_cur_y.get(t_idx, 0.0)))
+                self._draw_single_turn_card(
+                    cards_target, w, h, right_edge, t_idx, cy,
+                    f_turn_dmg, f_turn_sub, f_icon_dmg, f_icon_hit,
+                )
+
+        if needs_card_clip and clip_top < h:
+            frame.alpha_composite(cards_target, dest=(0, clip_top), source=(0, clip_top, w, h))
+
+        return frame
+
+    def compose_prev_frame(self) -> Image.Image:
+        """Compõe o frame da 2ª janela independente (Turno Anterior) quando layout_mode == 'split'."""
+        w = self.win_width
+        h = max(self.top_y + self._sc(48, 34), min(int(self.prev_cur_height), self.single_card_max_h))
+        frame = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        if len(self._turn_order) < 2:
+            return frame
+
+        right_edge = w - self.right_pad
+        origin_y = self.shadow_pad
+
+        f_turn_dmg = _FontCache.get("ui_black", self._sc(11, 8))
+        f_turn_sub = _FontCache.get("ui_semi", self._sc(8, 6))
+        f_icon_dmg = _FontCache.get("ui_bold", self._sc(8, 6))
+        f_icon_hit = _FontCache.get("ui_bold", self._sc(7, 6))
+
+        t_prev = self._turn_order[1]
+        self._draw_single_turn_card(
+            frame, w, h, right_edge, t_prev, origin_y,
+            f_turn_dmg, f_turn_sub, f_icon_dmg, f_icon_hit,
+        )
+        return frame
+
+    def _render(self):
+        if not self.visible:
+            return
+        frame_rgba = self.compose_frame()
+        if self._use_layered and self._get_top_hwnd:
+            hwnd = self._get_top_hwnd(self.window)
+            if hwnd and self._presenter.present(hwnd, frame_rgba, self.pos_x, self.pos_y, self._cur_alpha):
+                return
+            self._use_layered = False
+            self._presenter.cleanup()
+            try:
+                self.window.attributes("-transparentcolor", MONO_CHROMA_KEY)
+                self.window.attributes("-alpha", max(0.20, min(1.0, self._cur_alpha)))
+            except Exception:
+                pass
+        bg_chroma = Image.new("RGBA", frame_rgba.size, (0, 0, 1, 255))
+        flat = Image.alpha_composite(bg_chroma, frame_rgba).convert("RGB")
+        self._fallback_tk_img = ImageTk.PhotoImage(flat)
+        self.canvas.delete("classic_turns_dyn")
+        self.canvas.create_image(0, 0, image=self._fallback_tk_img, anchor="nw", tags="classic_turns_dyn")
+
+    def _render_prev(self):
+        if not self._prev_visible:
+            return
+        frame_rgba = self.compose_prev_frame()
+        if self._prev_use_layered and self._get_top_hwnd:
+            hwnd = self._get_top_hwnd(self.prev_window)
+            if hwnd and self._prev_presenter.present(hwnd, frame_rgba, self.prev_pos_x, self.prev_pos_y, self._cur_alpha):
+                return
+            self._prev_use_layered = False
+            self._prev_presenter.cleanup()
+            try:
+                self.prev_window.attributes("-transparentcolor", MONO_CHROMA_KEY)
+                self.prev_window.attributes("-alpha", max(0.20, min(1.0, self._cur_alpha)))
+            except Exception:
+                pass
+        bg_chroma = Image.new("RGBA", frame_rgba.size, (0, 0, 1, 255))
+        flat = Image.alpha_composite(bg_chroma, frame_rgba).convert("RGB")
+        self._prev_fallback_tk_img = ImageTk.PhotoImage(flat)
+        self.prev_canvas.delete("classic_turns_prev_dyn")
+        self.prev_canvas.create_image(0, 0, image=self._prev_fallback_tk_img, anchor="nw", tags="classic_turns_prev_dyn")
