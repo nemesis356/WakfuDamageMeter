@@ -1,6 +1,13 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.8.1`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.8.2`).
+
+## [2.0.8.2] - 2026-12-08
+
+### Corrigido
+* **Taxa de Crítico em skills utilitárias com cura/armadura passiva (`BUG-012` em `Wakfu Damage Meter.py`):** os blocos de cura (`+PV`) e armadura (`Armadura`) em `FightState` agora só contabilizam o lançamento no denominador `casts_total` quando não há tag passiva/externa diferente de `last_cast_spell` (ex.: `Geologia Avançada`, `Revigorada`, `Égide da Fonte`, `Bolsa de Enutrof`), impedindo quedas artificiais na Taxa de Crítico (%) na Dashboard.
+
+---
 
 ## [2.0.8.1] - 2026-12-08
 
