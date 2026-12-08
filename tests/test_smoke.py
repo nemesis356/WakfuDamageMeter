@@ -841,7 +841,7 @@ def test_dashboard_combates(wdm):
             assert "Exportar JSON" not in html and "Importar JSON" not in html
             assert "btnBarOrigin" in html and "btnBarElements" in html and "smoothCurvePath" in html
             assert "btnCollab" in html and "twitch.tv/dasnevespt" in html and "youtube.com/@Raikyuwakfu" in html
-            assert "livepix.gg/nemesisrafa" in html and "buymeacoffee.com/nemesisrafa" in html and "Apoio opcional:" in html
+            assert "livepix.gg/nemesisrafa" in html and "buymeacoffee.com/nemesisrafa" in html and "support-popover" in html
 
             # Classificação offline PT-BR de Chefe de Calabouço / Chefe Supremo (BUG-010: sem falsos positivos em compostos)
             assert hc.classify_boss_kind("Sor'Hon, Senhor da Chama") == "dungeon"

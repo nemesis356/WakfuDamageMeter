@@ -544,6 +544,77 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .collab-wrap {
     position: relative;
   }
+  .fh-vsep {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+  .support-tip-wrap {
+    position: relative;
+    display: inline-flex;
+  }
+  .support-icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: #8b95a8;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 140ms ease-out, color 140ms ease-out;
+  }
+  .support-icon-btn:hover {
+    background: var(--bg-elevated);
+  }
+  .support-icon-btn.pix:hover {
+    color: #5bd4b5;
+  }
+  .support-icon-btn.bmc:hover {
+    color: var(--gold);
+  }
+  .support-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: -18px;
+    width: 296px;
+    background: var(--bg-panel);
+    border: 1px solid #2b3448;
+    border-radius: 12px;
+    padding: 13px 15px;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72);
+    z-index: 65;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-4px);
+    transition: opacity 150ms ease-out, transform 150ms ease-out, visibility 150ms ease-out;
+    pointer-events: none;
+    text-align: left;
+  }
+  .support-tip-wrap:hover .support-popover,
+  .support-tip-wrap:focus-within .support-popover {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+  }
+  .sp-lead {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.42;
+  }
+  .sp-body {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.46;
+    margin-top: 7px;
+  }
+  .sp-pix { color: #5bd4b5; font-weight: 600; }
+  .sp-bmc { color: var(--gold); font-weight: 600; }
   .collab-caret {
     font-size: 10px;
     color: var(--text-muted);
@@ -1357,39 +1428,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     gap: 6px 16px;
     flex-shrink: 0;
   }
-  .support-links {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-  }
-  .support-label {
-    color: #596275;
-    font-size: 11px;
-    margin-right: 2px;
-  }
-  .support-sep {
-    color: #363f52;
-  }
-  .support-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    color: #828ca0;
-    text-decoration: none;
-    padding: 2px 6px;
-    border-radius: 6px;
-    transition: color 140ms ease-out, background-color 140ms ease-out;
-  }
-  .support-link:hover {
-    background: rgba(255, 255, 255, 0.045);
-  }
-  .support-link.pix:hover {
-    color: #5bd4b5;
-  }
-  .support-link.bmc:hover {
-    color: var(--gold);
-  }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
@@ -1457,6 +1495,25 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <div class="fh-meta num" id="hdrMeta"></div>
         </div>
         <div class="fh-actions">
+          <div class="support-tip-wrap">
+            <a class="support-icon-btn pix" href="https://livepix.gg/nemesisrafa" target="_blank" rel="noopener noreferrer" aria-label="Apoio voluntário via LivePix">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l4.2 4.2a2.5 2.5 0 0 1 0 3.5L12 15l-4.2-4.3a2.5 2.5 0 0 1 0-3.5L12 3z"/><path d="M12 21l4.2-4.2a2.5 2.5 0 0 0 0-3.5L12 9l-4.2 4.3a2.5 2.5 0 0 0 0 3.5L12 21z" opacity="0.65"/></svg>
+            </a>
+            <div class="support-popover" role="tooltip">
+              <div class="sp-lead">O Wakfu Damage Meter é completamente gratuito e sem anúncios.</div>
+              <div class="sp-body">Se você quiser apoiar o projeto, cada doação voluntária no <span class="sp-pix">LivePix</span> ajuda muito a manter a ferramenta evoluindo e acessível a todos! (100% opcional, sem benefícios pagos.)</div>
+            </div>
+          </div>
+          <div class="support-tip-wrap">
+            <a class="support-icon-btn bmc" href="https://buymeacoffee.com/nemesisrafa" target="_blank" rel="noopener noreferrer" aria-label="Apoio voluntário via Buy Me a Coffee">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1.5a3.5 3.5 0 0 1 0 7H17"/><path d="M4 8h13v7a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z"/><path d="M7.5 4v1.5M11.5 3.5V5.5"/></svg>
+            </a>
+            <div class="support-popover" role="tooltip">
+              <div class="sp-lead">O Wakfu Damage Meter é completamente gratuito e sem anúncios.</div>
+              <div class="sp-body">Se você quiser apoiar o projeto, cada doação voluntária no <span class="sp-bmc">Buy Me a Coffee</span> ajuda muito a manter a ferramenta evoluindo e acessível a todos! (100% opcional, sem benefícios pagos.)</div>
+            </div>
+          </div>
+          <div class="fh-vsep"></div>
           <div class="collab-wrap" id="collabWrap">
             <button class="action-btn" id="btnCollab" type="button" aria-haspopup="true" aria-expanded="false">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#E4BA5E" stroke-width="2" aria-hidden="true"><path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z"/></svg>
@@ -1582,18 +1639,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
     <footer class="legal-footer">
       <span>WAKFU é um MMORPG publicado pela Ankama. "Wakfu Damage Meter" é uma ferramenta gratuita, não oficial e sem qualquer vínculo com a Ankama.</span>
-      <div class="support-links">
-        <span class="support-label">Apoio opcional:</span>
-        <a class="support-link pix" href="https://livepix.gg/nemesisrafa" target="_blank" rel="noopener noreferrer" title="Apoio voluntário via LivePix (100% opcional, sem benefícios pagos)">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l4.2 4.2a2.5 2.5 0 0 1 0 3.5L12 15l-4.2-4.3a2.5 2.5 0 0 1 0-3.5L12 3z"/><path d="M12 21l4.2-4.2a2.5 2.5 0 0 0 0-3.5L12 9l-4.2 4.3a2.5 2.5 0 0 0 0 3.5L12 21z" opacity="0.6"/></svg>
-          <span>LivePix</span>
-        </a>
-        <span class="support-sep">·</span>
-        <a class="support-link bmc" href="https://buymeacoffee.com/nemesisrafa" target="_blank" rel="noopener noreferrer" title="Apoio voluntário via Buy Me a Coffee (100% opcional, sem benefícios pagos)">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1.5a3.5 3.5 0 0 1 0 7H17"/><path d="M4 8h13v7a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z"/></svg>
-          <span>Buy Me a Coffee</span>
-        </a>
-      </div>
+      <span>Ícones e marcas do jogo pertencem à Ankama Games.</span>
     </footer>
   </main>
 </div>

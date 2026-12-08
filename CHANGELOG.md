@@ -1,6 +1,13 @@
 # Changelog — Wakfu Damage Meter
 
-> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.7.1`).
+> Histórico enxuto contendo apenas as versões e decisões técnicas que permanecem ativas na arquitetura atual (`v2.0.7.2`).
+
+## [2.0.7.2] - 2026-12-08
+
+### Melhorado
+* **Ícones discretos de apoio com card descritivo no hover na Dashboard (`dashboard_combates.py`):** movidos os 2 ícones monocromáticos sem borda (**LivePix** e **Buy Me a Coffee**) para o lado esquerdo de **`Colaboradores ▾`** com divisória vertical sutil e popover escuro flutuante ao passar o mouse explicando que o app é 100% gratuito, sem anúncios e o apoio é totalmente opcional (mantendo o rodapé legal limpo apenas com o aviso de não-afiliação Ankama).
+
+---
 
 ## [2.0.7.1] - 2026-12-07
 
