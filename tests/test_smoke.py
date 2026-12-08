@@ -214,7 +214,36 @@ def test_fight_state(wdm):
     assert s_dum["damage"]["BelB"][1] == 35000, f"Dano em Rolha de Poço descartado: {s_dum['damage']}"
     assert "Rolha de Poço" not in s_dum["summon_owner"], "Rolha de Poço não deve entrar em summon_owner"
 
-    print("[PASS] 4. Motor FightState + regressões BUG-001..004 OK")
+    # Regressão BUG-012: cura/armadura passiva com tag externa (Geologia Avançada, Revigorada, Égide da Fonte)
+    # NÃO entra no denominador de Crítico (casts_total), enquanto cura/armadura direta continua contando
+    fs_cc = wdm.FightState()
+    fs_cc.process_line("INFO - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_cc.process_line("INFO [_FL_] fightId=558 HupperEdge breed : 19 [401] isControlledByAI=false", suppress_callbacks=True)
+    fs_cc.process_line("INFO [_FL_] fightId=558 BossCC breed : 999 [903] isControlledByAI=true", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge lança Flecha de Luz. (Crítico)", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] BossCC: -10.000 PV (Luz)", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge lança Lâmina Solar. (Crítico)", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] BossCC: -12.000 PV (Fogo)", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge lança Escavadura.", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge: +703 PV (Neutro) (Geologia Avançada)", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge lança Coração de Fogo.", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge: +500 PV (Luz) (Revigorada)", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge lança Quadramento.", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge: 409 Armadura (Égide da Fonte)", suppress_callbacks=True)
+    s_cc = fs_cc.snapshot()
+    assert s_cc["casts_crit"]["HupperEdge"] == 2 and s_cc["casts_total"]["HupperEdge"] == 2, (
+        f"BUG-012: passivas inflaram casts_total: {s_cc['casts_crit']} / {s_cc['casts_total']}"
+    )
+    fs_cc.process_line("[Registro de Lutas] HupperEdge lança Pulgarzinho.", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge: +1.200 PV (Água) (Primeiro Ricochete)", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge lança Escudo Direto.", suppress_callbacks=True)
+    fs_cc.process_line("[Registro de Lutas] HupperEdge: 900 Armadura", suppress_callbacks=True)
+    s_cc2 = fs_cc.snapshot()
+    assert s_cc2["casts_total"]["HupperEdge"] == 4, (
+        f"BUG-012: cura/armadura direta deixou de contar: {s_cc2['casts_total']}"
+    )
+
+    print("[PASS] 4. Motor FightState + regressões BUG-001..004 e BUG-012 OK")
 
 
 def test_modo_foco(wdm):

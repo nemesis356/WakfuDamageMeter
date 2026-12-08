@@ -56,7 +56,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.8.1"
+APP_VERSION = "2.0.8.2"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
@@ -1663,7 +1663,11 @@ class FightState:
                     else:
                         if is_ally_target:
                             self.healing[caster][turn_to_log] += amount
-                            if caster == self.current_caster:
+                            is_direct_heal = (
+                                not special_tags
+                                or all(t.rstrip("!") == (self.last_cast_spell or "") for t in special_tags)
+                            )
+                            if caster == self.current_caster and is_direct_heal:
                                 self._mark_pending_noncrit_cast_eligible(caster)
 
                     self.version += 1
@@ -1696,7 +1700,14 @@ class FightState:
                 if self._is_player_entity(caster):
                     self.characters.add(caster)
                     self.armor[caster][self.character_turn[caster]] += amount
-                    if caster == self.current_caster:
+                    armor_tail = content[armor_m.end():]
+                    armor_tags = TAG_EXTRACT_RE.findall(armor_tail) if "(" in armor_tail else ()
+                    armor_special_tags = [t for t in armor_tags if not _is_ignored_tag(t)] if armor_tags else ()
+                    is_direct_armor = (
+                        not armor_special_tags
+                        or all(t.rstrip("!") == (self.last_cast_spell or "") for t in armor_special_tags)
+                    )
+                    if caster == self.current_caster and is_direct_armor:
                         self._mark_pending_noncrit_cast_eligible(caster)
                     self.last_update_ts = time.time()
                     self.version += 1
@@ -4700,7 +4711,7 @@ if __name__ == "__main__":
         _APP_MUTEX_GLOBAL = _k32.CreateMutexW(None, False, "WakfuDamageMeter_SingleInstance_Mutex")
         if _k32.GetLastError() == 183:
             sys.exit(0)
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_8_1")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_8_2")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()
