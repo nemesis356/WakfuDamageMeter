@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v2.0.7.1`)
+# Dossiê Técnico — Wakfu Damage Meter (`v2.0.7.2`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.7.1`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.7.2`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -40,7 +40,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Auto-Updater 100% silencioso sem janela de CMD e orquestração do Modo Foco com 3 escalas independentes, Configurações, Atualização e Dashboard `--dashboard`). `APP_VERSION = "2.0.7.1"`. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável 75%–150%, Auto-Updater 100% silencioso sem janela de CMD e orquestração do Modo Foco com 3 escalas independentes, Configurações, Atualização e Dashboard `--dashboard`). `APP_VERSION = "2.0.7.2"`. |
 | `modo_monoconta.py` | Módulo visual isolado do Modo Foco (Solo / Heróis — mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager` (bordas com brilho dourado luminoso), `_FontCache` (`ui_black`/`ui_bold`/`ui_semi`/`ui_reg`), `VerticalPartyRailOverlay` (aba vertical flutuante de equipe com fundo 0%, contorno 1px nos textos) e `MonoAccountOverlay` (fundo Obsidiana real nos cards, total em destaque `166.200` com ponto + brilho dourado + sombra destacada, total do turno em `Segoe UI Black` limpo sem brilho, tags `T1`/`T2`/`T3` compactas `18×13`, `1 alvo` em semibold prata, danos das magias com 1 casa decimal entre `10K` e `99.9K` e animações de cast 50 FPS / 0% CPU em repouso). **Zero** lógica de leitura de log ou parsing. |
 | `janela_atualizacao.py` | Módulo isolado da janela de atualização automática 100% arredondada no estilo Obsidiana & Ouro (Pillow 4× anti-serrilhado, botões e pílulas arredondados com destaque luminoso, 5 estados: `available`, `downloading`, `extracting`, `applying`, `error`, e barras conectoras progressivas `Baixar ━━━ Extrair ━━━ Aplicar` em dourado → verde esmeralda). |
 | `janela_configuracoes.py` | Módulo isolado da janela de Configurações com barra lateral (`780×560`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, 6 abas em 2 blocos: *Exibição*, *Aparência e Escalas*, *Companheiros* \| *Atalhos e Log*, *Dashboard*, *Colaboradores*, cards `RoundedCard` 12px 4× anti-aliased, ícones vetoriais 4× suaves, pontos de status coral/verde, card *Modo ativo*, 3 sliders independentes `75%–150%` com debounce `16ms` + *Restaurar 100%*, botão dourado metálico `Abrir ↗` e cards clicáveis de Colaboradores). |
@@ -130,8 +130,9 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 ## 5. Pendências Atuais e Exatamente Onde Paramos
 
-### Estado Atual (`v2.0.7.1` — pronto para publicação)
-* **Versão atual (`v2.0.7.1`):**
+### Estado Atual (`v2.0.7.2` — pronto para publicação)
+* **Versão atual (`v2.0.7.2`):**
+  * **Dashboard Pós-Combate (`dashboard_combates.py`):** menu suspenso **`Colaboradores ▾`** no topo acompanhado por 2 ícones monocromáticos sem borda (**LivePix** e **Buy Me a Coffee**) com popover escuro flutuante no hover explicando que o app é 100% gratuito, sem anúncios e o apoio é totalmente opcional; rodapé legal limpo apenas com o aviso de não-afiliação Ankama.
   * **Correção de troca de modo nas Configurações (`janela_configuracoes.py`):** corrigido bug que empilhava os sliders do Modo Padrão e do Modo Foco em *Aparência e Escalas* ao trocar o modo estando na aba *Exibição* (`pack_forget()` incondicional + `winfo_manager()`).
   * **Escalas independentes até `150%` + otimizações no Modo Foco (`modo_monoconta.py` + `Wakfu Damage Meter.py`):** 3 escalas independentes (`mono_header_scale_percent`, `mono_cards_scale_percent`, `mono_party_rail_scale_percent`, `75%–150%`, passo `5%`) com ancoragem à direita, blur `½×`, template compartilhado de moldura + LRU de PNG em `SkillIconManager`, LRU `OrderedDict` de textos + sprite único do `+delta`, gradientes em C e alocação condicional de `cards_layer` (`~2.0 ms/frame` em `150%`, `0% CPU` em repouso).
   * **Nova janela de Configurações com barra lateral (`janela_configuracoes.py`):** layout `780×560 px` em 6 abas com cards `RoundedCard` e ícones vetoriais 4× em Pillow, aba *Dashboard* refinada (`Abrir ↗` dourado metálico + *Versão instalada*), indicadores discretos de log/atualização e aba *Colaboradores* (**DasNevesPT** e **Raikyu**).
