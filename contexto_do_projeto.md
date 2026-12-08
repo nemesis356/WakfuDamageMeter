@@ -144,5 +144,13 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 * **Push no Windows:** `git push` via PowerShell falha com `schannel: SEC_E_UNTRUSTED_ROOT` (nunca desativar SSL) — sempre orientar o usuário a fazer o push pelo **GitHub Desktop**.
 * **Regra de Passagem de Bastão (25 requisições):** Ao atingir **20 requisições**, avisar o usuário para ir fechando o ciclo; ao chegar em **25 requisições** (ou ao concluir uma feature/release completa), preparar proativamente o terreno para continuar em um próximo chat (`contexto_do_projeto.md` atualizado, estado do Git limpo e resumo/prompt de retomada).
 
+### Próxima Feature Aprovada e Pronta para Implementação (`v2.0.8.0`)
+* **Barra Independente de 2 Turnos (Skills) no Modo Padrão (Clássico) — especificação fechada com o usuário:**
+  1. **Ativação opcional (`classic_turn_cards_enabled`, `false` por padrão):** switch na aba *Exibição* das Configurações quando **Modo Padrão** está ativo.
+  2. **2ª janela independente e arrastável (`classic_turns_x`, `classic_turns_y`):** posicionada livremente onde o usuário quiser (independente da barra horizontal do Modo Padrão), sincronizada com click-through global e mantendo `WS_EX_TOOLWINDOW`.
+  3. **Visual e animações idênticas ao Modo Foco (`modo_monoconta.py`):** reutilizar o motor RGBA 32-bit otimizado (`~2 ms/frame`, 50 FPS sob demanda, `0% CPU` em repouso), exibindo até **2 turnos** (turno atual no topo + turno passado abaixo) com ícones das magias, brilho dourado, selo `xN`, `X dano`, `1 alvo : Y` e animações de hit/contagem.
+  4. **Seleção inteligente de personagem (Opção A):** alterna automaticamente para o aliado que age no turno atual (`active_turn_actor_seq`), e clicar em qualquer retrato da barra do Modo Padrão inspeciona imediatamente os 2 turnos daquele aliado sem apagar o histórico.
+  5. **Fora de combate + Escala própria (Opção 3):** **100% invisível fora de combate** (`0` pixels na tela); aparece automaticamente durante o combate **ou** enquanto a janela de **Configurações** estiver aberta (com card arrastável para o usuário posicionar livremente). Possui slider de escala independente **`classic_turns_scale_percent` (`75%–150%`, passo `5%`, marca `100%`)** na aba *Aparência e Escalas* do Modo Padrão.
+
 ### Pendências Futuras
 * Quando o usuário fornecer o ícone oficial do jogo de **Arquimonstro**, salvar como `icones_magias/ui_boss_archmonster.png` e adicionar o catálogo PT-BR em `historico_combates.py` (`classify_boss_kind` e `/assets/boss/archmonster` já estão preparados).
