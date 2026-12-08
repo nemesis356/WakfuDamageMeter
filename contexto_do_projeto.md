@@ -1,10 +1,10 @@
-# Dossiê Técnico — Wakfu Damage Meter (`v2.0.8.0`)
+# Dossiê Técnico — Wakfu Damage Meter (`v2.0.8.1`)
 
 > **Finalidade deste documento:** Servir como fonte única de verdade (*handover* técnico) para continuidade do desenvolvimento em ambiente local. Preserva arquitetura, decisões de design, restrições rígidas, bugs críticos já solucionados e o estado exato do projeto.
 
 ---
 
-## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.8.0`)
+## 1. Objetivo do Projeto e Funcionamento Atual (`v2.0.8.1`)
 
 O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter + Pillow + Win32 `ctypes`) que monitora o combate do jogo **Wakfu** em tempo real de forma **100% passiva**, lendo exclusivamente os arquivos de log de texto gerados pelo cliente oficial (`wakfu.log`) em **Português (PT-BR)**.
 
@@ -40,7 +40,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 | Arquivo / Pasta | Papel no Projeto |
 | :--- | :--- |
-| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável `75%–150%` + integração de `ClassicTurnCardsOverlay`, Auto-Updater 100% silencioso sem janela de CMD e orquestração do Modo Foco com 3 escalas independentes, Configurações, Atualização e Dashboard `--dashboard`). `APP_VERSION = "2.0.8.0"`. |
+| `Wakfu Damage Meter.py` | Script principal (**nome fixo obrigatório**). Contém `FightState` (calibrado para Guias 1.93 + Beléfone 1.94/1.94.1), `LogTailer`, `CustomHotkeyManager`, `Win32TrayIcon`, `OverlayApp` (Modo Padrão escalável `75%–150%` + integração de `ClassicTurnCardsOverlay`, Auto-Updater 100% silencioso sem janela de CMD e orquestração do Modo Foco com 3 escalas independentes, Configurações, Atualização e Dashboard `--dashboard`). `APP_VERSION = "2.0.8.1"`. |
 | `modo_monoconta.py` | Módulo visual isolado do Modo Foco e dos Cards de Skills do Modo Padrão (mantido com nome interno `modo_monoconta.py` para compatibilidade com `forja.bat` e configs). Contém `_Win32LayeredPresenter`, `SkillIconManager`, `_FontCache`, `VerticalPartyRailOverlay`, `MonoAccountOverlay` e `ClassicTurnCardsOverlay` (cards independentes do Modo Padrão em `current_only`/`grouped`/`split`, visual 100% limpo com `+dano` flutuante, animações 50 FPS / `0% CPU` em repouso, ~`2.3 ms/frame` em `150%`). **Zero** lógica de leitura de log ou parsing. |
 | `janela_atualizacao.py` | Módulo isolado da janela de atualização automática 100% arredondada no estilo Obsidiana & Ouro (Pillow 4× anti-serrilhado, botões e pílulas arredondados com destaque luminoso, 5 estados: `available`, `downloading`, `extracting`, `applying`, `error`, e barras conectoras progressivas `Baixar ━━━ Extrair ━━━ Aplicar` em dourado → verde esmeralda). |
 | `janela_configuracoes.py` | Módulo isolado da janela de Configurações com barra lateral (`780×560`, 4 cantos arredondados via Pillow 4× + `-transparentcolor`, 6 abas em 2 blocos: *Exibição*, *Aparência e Escalas*, *Companheiros* \| *Atalhos e Log*, *Dashboard*, *Colaboradores*, cards `RoundedCard` 12px 4× anti-aliased, ícones vetoriais 4× suaves, pontos de status coral/verde, card *Modo ativo*, 3 sliders independentes `75%–150%` com debounce `16ms` + *Restaurar 100%*, botão dourado metálico `Abrir ↗` e cards clicáveis de Colaboradores). |
@@ -130,8 +130,10 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 ## 5. Pendências Atuais e Exatamente Onde Paramos
 
-### Estado Atual (`v2.0.8.0` — pronto para commit/publicação)
-* **Versão atual (`v2.0.8.0`):**
+### Estado Atual (`v2.0.8.1` — pronto para publicação)
+* **Versão atual (`v2.0.8.1`):**
+  * **Ícones vetoriais 4× no menu de contexto do Modo Foco (`modo_monoconta.py`):** todos os ícones do menu de botão direito desenhados em Pillow 4× (`LANCZOS`) com cache em memória + ícone de barras douradas para **Dashboard**.
+  * **Opacidade mínima de `0%` no Modo Padrão (`Wakfu Damage Meter.py` + `janela_configuracoes.py`):** slider *Opacidade do fundo* de `0%` a `100%`.
   * **Cards Independentes de Skills por Turno no Modo Padrão (`ClassicTurnCardsOverlay` em `modo_monoconta.py` + `Wakfu Damage Meter.py` + `janela_configuracoes.py`):**
     * Ativação opcional (`classic_turn_cards_enabled`, `false` por padrão) na aba *Exibição* do Modo Padrão com seletor de 3 modos (`classic_turn_cards_layout`): **`Só turno atual`** (`current_only`), **`2 turnos juntos`** (`grouped`) e **`2 turnos separados`** (`split`, 2 janelas arrastáveis independentes com `classic_turns_x/y` e `classic_turn2_x/y`).
     * Visual 100% limpo acima dos cards (sem cabeçalho nem pílulas amarelas), animação flutuante `+dano` fora da caixa acima do total do turno atual, seleção inteligente (Opção A: auto-turno por `active_turn_actor_seq` + clique em qualquer retrato sem forçar abertura de `Detalhes`), 100% invisível fora de combate (prévia arrastável enquanto Configurações estiver aberta), escala própria `classic_turns_scale_percent` (`75%–150%`, passo `5%`) + *Restaurar 100%*, `click-through` e `topmost` sincronizados, e `BUG-013`–`BUG-016` corrigidos com regressões (`11/11` smoke tests, `2.3 ms/frame` em `150%`).

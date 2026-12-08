@@ -56,7 +56,7 @@ except Exception:
 
 # ============================== CONFIG E CORES ==============================
 
-APP_VERSION = "2.0.8.0"
+APP_VERSION = "2.0.8.1"
 CONFIG_SCHEMA_VERSION = 4
 UPDATE_API_URL = "https://api.github.com/repos/nemesis356/wakfu-overlay-updater/contents/versao.txt"
 UPDATE_JSON_URL = "https://raw.githubusercontent.com/nemesis356/wakfu-overlay-updater/refs/heads/main/versao.txt"
@@ -3659,7 +3659,7 @@ del "%~f0" > NUL 2>&1
 
     def _apply_opacity(self):
         pct = self.classic_opacity_percent if getattr(self, "display_mode", "classic") == "monoconta" else self.opacity_var.get()
-        alpha = max(0.10, min(1.0, pct / 100.0))
+        alpha = max(0.0, min(1.0, pct / 100.0))
         self.bg_window.attributes("-alpha", alpha)
         self.details_bg.attributes("-alpha", alpha)
 
@@ -3844,7 +3844,7 @@ del "%~f0" > NUL 2>&1
                     self.log_path_var.set(saved_log_path)
             if "hotkey" in data: self.hotkey_var.set(data["hotkey"])
             if "dashboard_hotkey" in data: self.dashboard_hotkey_var.set(data["dashboard_hotkey"])
-            self.classic_opacity_percent = max(10, min(100, int(data.get("opacity_percent", 10))))
+            self.classic_opacity_percent = max(0, min(100, int(data.get("opacity_percent", 10))))
             self.opacity_var.set(100 if self.display_mode == "monoconta" else self.classic_opacity_percent)
             self.classic_scale_percent = self._clamp_scale_percent(data.get("classic_scale_percent", 100))
             self.classic_turn_cards_enabled = bool(data.get("classic_turn_cards_enabled", False))
@@ -4551,7 +4551,7 @@ del "%~f0" > NUL 2>&1
             if self.opacity_var.get() != 100:
                 self.opacity_var.set(100)
             return
-        self.classic_opacity_percent = max(10, min(100, int(self.opacity_var.get())))
+        self.classic_opacity_percent = max(0, min(100, int(self.opacity_var.get())))
         self._apply_opacity()
         self._save_config()
 
@@ -4700,7 +4700,7 @@ if __name__ == "__main__":
         _APP_MUTEX_GLOBAL = _k32.CreateMutexW(None, False, "WakfuDamageMeter_SingleInstance_Mutex")
         if _k32.GetLastError() == 183:
             sys.exit(0)
-        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_8_0")
+        _APP_MUTEX = _k32.CreateMutexW(None, False, "WakfuDamageMeter_Mutex_2_0_8_1")
         if _k32.GetLastError() == 183:
             sys.exit(0)
     app = OverlayApp()

@@ -2398,21 +2398,93 @@ class MonoAccountOverlay:
         pop.overrideredirect(True)
         pop.config(bg="#3a3a4a")
         pop.attributes("-topmost", True)
+        pop._menu_imgs = []
         self._popup_win = pop
 
         inner = tk.Frame(pop, bg="#1a1a20", padx=2, pady=3)
         inner.pack(fill="both", expand=True, padx=1, pady=1)
+
+        if not hasattr(self, "_ctx_icon_cache"):
+            self._ctx_icon_cache = {}
+
+        def _get_ctx_icon(kind: str, color_hex: str, size: int = 15):
+            key = (kind, color_hex, size)
+            cached = self._ctx_icon_cache.get(key)
+            if cached is not None:
+                return cached
+            hx = color_hex.lstrip("#")
+            rgb = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16), 255)
+            s = size * 4
+            im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            w_ln = max(4, s // 10)
+            if kind == "user":
+                d.ellipse((s * 0.32, s * 0.14, s * 0.68, s * 0.50), fill=rgb)
+                d.pieslice((s * 0.14, s * 0.52, s * 0.86, s * 1.18), start=180, end=360, fill=rgb)
+            elif kind == "swap":
+                y1, y2 = s * 0.34, s * 0.66
+                d.line((s * 0.16, y1, s * 0.80, y1), fill=rgb, width=w_ln)
+                d.polygon([(s * 0.86, y1), (s * 0.66, y1 - s * 0.16), (s * 0.66, y1 + s * 0.16)], fill=rgb)
+                d.line((s * 0.84, y2, s * 0.20, y2), fill=rgb, width=w_ln)
+                d.polygon([(s * 0.14, y2), (s * 0.34, y2 - s * 0.16), (s * 0.34, y2 + s * 0.16)], fill=rgb)
+            elif kind == "star":
+                pts = []
+                cx, cy = s * 0.5, s * 0.52
+                r_out, r_in = s * 0.38, s * 0.17
+                for i in range(10):
+                    ang = math.radians(-90 + i * 36)
+                    r = r_out if i % 2 == 0 else r_in
+                    pts.append((cx + math.cos(ang) * r, cy + math.sin(ang) * r))
+                d.polygon(pts, fill=rgb)
+            elif kind == "rail":
+                for ry in (0.24, 0.50, 0.76):
+                    d.rounded_rectangle((s * 0.16, s * (ry - 0.07), s * 0.84, s * (ry + 0.07)), radius=s * 0.06, fill=rgb)
+            elif kind == "cards":
+                d.rounded_rectangle((s * 0.16, s * 0.18, s * 0.84, s * 0.46), radius=s * 0.08, outline=rgb, width=w_ln)
+                d.rounded_rectangle((s * 0.26, s * 0.54, s * 0.84, s * 0.82), radius=s * 0.08, outline=rgb, width=w_ln)
+            elif kind == "bars":
+                d.rounded_rectangle((s * 0.14, s * 0.56, s * 0.32, s * 0.86), radius=s * 0.05, fill=rgb)
+                d.rounded_rectangle((s * 0.41, s * 0.36, s * 0.59, s * 0.86), radius=s * 0.05, fill=rgb)
+                d.rounded_rectangle((s * 0.68, s * 0.16, s * 0.86, s * 0.86), radius=s * 0.05, fill=rgb)
+            elif kind == "gear":
+                cx, cy = s * 0.5, s * 0.5
+                for i in range(8):
+                    ang = math.radians(i * 45)
+                    tx = cx + math.cos(ang) * (s * 0.33)
+                    ty = cy + math.sin(ang) * (s * 0.33)
+                    d.ellipse((tx - s * 0.09, ty - s * 0.09, tx + s * 0.09, ty + s * 0.09), fill=rgb)
+                d.ellipse((cx - s * 0.29, cy - s * 0.29, cx + s * 0.29, cy + s * 0.29), fill=rgb)
+                d.ellipse((cx - s * 0.13, cy - s * 0.13, cx + s * 0.13, cy + s * 0.13), fill=(0, 0, 0, 0))
+            elif kind == "reset_pos":
+                d.arc((s * 0.18, s * 0.18, s * 0.82, s * 0.82), start=45, end=325, fill=rgb, width=w_ln)
+                d.polygon([(s * 0.22, s * 0.26), (s * 0.44, s * 0.16), (s * 0.38, s * 0.40)], fill=rgb)
+            elif kind == "trophy":
+                d.rounded_rectangle((s * 0.26, s * 0.16, s * 0.74, s * 0.54), radius=s * 0.14, fill=rgb)
+                d.arc((s * 0.14, s * 0.22, s * 0.36, s * 0.46), start=90, end=270, fill=rgb, width=w_ln)
+                d.arc((s * 0.64, s * 0.22, s * 0.86, s * 0.46), start=270, end=90, fill=rgb, width=w_ln)
+                d.rectangle((s * 0.44, s * 0.52, s * 0.56, s * 0.72), fill=rgb)
+                d.rounded_rectangle((s * 0.28, s * 0.72, s * 0.72, s * 0.84), radius=s * 0.05, fill=rgb)
+            elif kind == "close":
+                p0, p1 = s * 0.22, s * 0.78
+                d.line((p0, p0, p1, p1), fill=rgb, width=w_ln)
+                d.line((p1, p0, p0, p1), fill=rgb, width=w_ln)
+            out = ImageTk.PhotoImage(im.resize((size, size), Image.Resampling.LANCZOS))
+            self._ctx_icon_cache[key] = out
+            return out
 
         def _run_action(cb):
             self._close_context_popup()
             if cb:
                 self.root.after(10, cb)
 
-        # Item de submenu: 👤 Personagem
+        # Item de submenu: Personagem
+        char_ic_n = _get_ctx_icon("user", "#ffffff")
+        char_ic_h = _get_ctx_icon("user", "#e8c95a")
+        pop._menu_imgs.extend((char_ic_n, char_ic_h))
         char_row = tk.Frame(inner, bg="#1a1a20", cursor="hand2")
         char_row.pack(fill="x")
         char_lbl_l = tk.Label(
-            char_row, text="👤 Personagem", bg="#1a1a20", fg="#ffffff",
+            char_row, text=" Personagem", image=char_ic_n, compound="left", bg="#1a1a20", fg="#ffffff",
             font=("Segoe UI", 9), anchor="w", padx=10, pady=5, cursor="hand2"
         )
         char_lbl_l.pack(side="left", fill="x", expand=True)
@@ -2436,7 +2508,7 @@ class MonoAccountOverlay:
             bg = "#2d2d38" if on else "#1a1a20"
             fg = "#e8c95a" if on else "#ffffff"
             char_row.config(bg=bg)
-            char_lbl_l.config(bg=bg, fg=fg)
+            char_lbl_l.config(bg=bg, fg=fg, image=char_ic_h if on else char_ic_n)
             char_lbl_r.config(bg=bg)
             if on:
                 _open_sub_here()
@@ -2446,25 +2518,31 @@ class MonoAccountOverlay:
             w_c.bind("<Leave>", lambda e: _hl_char_row(False))
             w_c.bind("<Button-1>", _open_sub_here)
 
-        # Toggle rápido: ⇄ Troca Automática (Heróis)
+        # Toggle rápido: Troca Automática (Heróis)
         auto_is_on = bool(self.auto_switch_enabled)
-        auto_txt = "⇄ Troca Automática (Heróis): ON" if auto_is_on else "⇄ Troca Automática (Heróis): OFF"
+        auto_txt = " Troca Automática (Heróis): ON" if auto_is_on else " Troca Automática (Heróis): OFF"
         auto_fg = "#4caf7d" if auto_is_on else "#cccccc"
+        auto_ic_n = _get_ctx_icon("swap", auto_fg)
+        auto_ic_h = _get_ctx_icon("swap", "#e8c95a")
+        pop._menu_imgs.extend((auto_ic_n, auto_ic_h))
         auto_lbl = tk.Label(
-            inner, text=auto_txt, bg="#1a1a20", fg=auto_fg,
+            inner, text=auto_txt, image=auto_ic_n, compound="left", bg="#1a1a20", fg=auto_fg,
             font=("Segoe UI", 9, "bold" if auto_is_on else "normal"),
             anchor="w", padx=10, pady=5, cursor="hand2"
         )
         auto_lbl.pack(fill="x")
-        auto_lbl.bind("<Enter>", lambda e, w=auto_lbl: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a")))
-        auto_lbl.bind("<Leave>", lambda e, w=auto_lbl, f=auto_fg: w.config(bg="#1a1a20", fg=f))
+        auto_lbl.bind("<Enter>", lambda e, w=auto_lbl, ih=auto_ic_h: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a", image=ih)))
+        auto_lbl.bind("<Leave>", lambda e, w=auto_lbl, f=auto_fg, in_=auto_ic_n: w.config(bg="#1a1a20", fg=f, image=in_))
         auto_lbl.bind("<Button-1>", lambda e: _run_action(self._toggle_auto_switch_from_menu))
 
-        # Submenu: ★ Heróis Monitorados (N) ▸
+        # Submenu: Heróis Monitorados (N) ▸
+        heroes_ic_n = _get_ctx_icon("star", "#ffffff")
+        heroes_ic_h = _get_ctx_icon("star", "#e8c95a")
+        pop._menu_imgs.extend((heroes_ic_n, heroes_ic_h))
         heroes_row = tk.Frame(inner, bg="#1a1a20", cursor="hand2")
         heroes_row.pack(fill="x")
         heroes_lbl_l = tk.Label(
-            heroes_row, text=f"★ Heróis Monitorados ({len(self.hero_chars)})", bg="#1a1a20", fg="#ffffff",
+            heroes_row, text=f" Heróis Monitorados ({len(self.hero_chars)})", image=heroes_ic_n, compound="left", bg="#1a1a20", fg="#ffffff",
             font=("Segoe UI", 9), anchor="w", padx=10, pady=5, cursor="hand2"
         )
         heroes_lbl_l.pack(side="left", fill="x", expand=True)
@@ -2477,7 +2555,7 @@ class MonoAccountOverlay:
         def _update_heroes_count_lbl(new_count: int):
             try:
                 if heroes_lbl_l.winfo_exists():
-                    heroes_lbl_l.config(text=f"★ Heróis Monitorados ({new_count})")
+                    heroes_lbl_l.config(text=f" Heróis Monitorados ({new_count})")
             except Exception:
                 pass
 
@@ -2495,7 +2573,7 @@ class MonoAccountOverlay:
             bg = "#2d2d38" if on else "#1a1a20"
             fg = "#e8c95a" if on else "#ffffff"
             heroes_row.config(bg=bg)
-            heroes_lbl_l.config(bg=bg, fg=fg)
+            heroes_lbl_l.config(bg=bg, fg=fg, image=heroes_ic_h if on else heroes_ic_n)
             heroes_lbl_r.config(bg=bg)
             if on:
                 _open_heroes_sub_here()
@@ -2507,54 +2585,72 @@ class MonoAccountOverlay:
 
         # Toggle discreto: Ranking Vertical (Equipe)
         rail_is_on = bool(self.party_rail_enabled)
-        rail_txt = "☰ Ranking Vertical (Equipe): ON" if rail_is_on else "☰ Ranking Vertical (Equipe): OFF"
+        rail_txt = " Ranking Vertical (Equipe): ON" if rail_is_on else " Ranking Vertical (Equipe): OFF"
         rail_fg = "#4caf7d" if rail_is_on else "#cccccc"
+        rail_ic_n = _get_ctx_icon("rail", rail_fg)
+        rail_ic_h = _get_ctx_icon("rail", "#e8c95a")
+        pop._menu_imgs.extend((rail_ic_n, rail_ic_h))
         rail_lbl = tk.Label(
-            inner, text=rail_txt, bg="#1a1a20", fg=rail_fg,
+            inner, text=rail_txt, image=rail_ic_n, compound="left", bg="#1a1a20", fg=rail_fg,
             font=("Segoe UI", 9, "bold" if rail_is_on else "normal"),
             anchor="w", padx=10, pady=5, cursor="hand2"
         )
         rail_lbl.pack(fill="x")
-        rail_lbl.bind("<Enter>", lambda e, w=rail_lbl: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a")))
-        rail_lbl.bind("<Leave>", lambda e, w=rail_lbl, f=rail_fg: w.config(bg="#1a1a20", fg=f))
+        rail_lbl.bind("<Enter>", lambda e, w=rail_lbl, ih=rail_ic_h: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a", image=ih)))
+        rail_lbl.bind("<Leave>", lambda e, w=rail_lbl, f=rail_fg, in_=rail_ic_n: w.config(bg="#1a1a20", fg=f, image=in_))
         rail_lbl.bind("<Button-1>", lambda e: _run_action(self._toggle_party_rail_from_menu))
 
         # Toggle discreto: Modo Só Skills (ocultar topo de dano em combate)
         sk_only_on = bool(self.skills_only)
-        sk_only_txt = "▤ Modo Só Skills (sem topo): ON" if sk_only_on else "▤ Modo Só Skills (sem topo): OFF"
+        sk_only_txt = " Modo Só Skills (sem topo): ON" if sk_only_on else " Modo Só Skills (sem topo): OFF"
         sk_only_fg = "#4caf7d" if sk_only_on else "#cccccc"
+        sk_ic_n = _get_ctx_icon("cards", sk_only_fg)
+        sk_ic_h = _get_ctx_icon("cards", "#e8c95a")
+        pop._menu_imgs.extend((sk_ic_n, sk_ic_h))
         sk_only_lbl = tk.Label(
-            inner, text=sk_only_txt, bg="#1a1a20", fg=sk_only_fg,
+            inner, text=sk_only_txt, image=sk_ic_n, compound="left", bg="#1a1a20", fg=sk_only_fg,
             font=("Segoe UI", 9, "bold" if sk_only_on else "normal"),
             anchor="w", padx=10, pady=5, cursor="hand2"
         )
         sk_only_lbl.pack(fill="x")
-        sk_only_lbl.bind("<Enter>", lambda e, w=sk_only_lbl: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a")))
-        sk_only_lbl.bind("<Leave>", lambda e, w=sk_only_lbl, f=sk_only_fg: w.config(bg="#1a1a20", fg=f))
+        sk_only_lbl.bind("<Enter>", lambda e, w=sk_only_lbl, ih=sk_ic_h: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a", image=ih)))
+        sk_only_lbl.bind("<Leave>", lambda e, w=sk_only_lbl, f=sk_only_fg, in_=sk_ic_n: w.config(bg="#1a1a20", fg=f, image=in_))
         sk_only_lbl.bind("<Button-1>", lambda e: _run_action(self._toggle_skills_only_from_menu))
 
         tk.Frame(inner, bg="#2c2c38", height=1).pack(fill="x", padx=6, pady=3)
 
-        def _add_item(label_txt, callback, fg_color="#ffffff"):
+        def _add_item(label_txt, callback, fg_color="#ffffff", icon_kind=None):
+            ic_n = _get_ctx_icon(icon_kind, fg_color) if icon_kind else None
+            ic_h = _get_ctx_icon(icon_kind, "#e8c95a") if icon_kind else None
+            if ic_n:
+                pop._menu_imgs.extend((ic_n, ic_h))
             lbl = tk.Label(
-                inner, text=label_txt, bg="#1a1a20", fg=fg_color,
+                inner,
+                text=f" {label_txt}" if ic_n else label_txt,
+                image=ic_n if ic_n else "",
+                compound="left" if ic_n else "none",
+                bg="#1a1a20", fg=fg_color,
                 font=("Segoe UI", 9), anchor="w", padx=10, pady=5, cursor="hand2"
             )
             lbl.pack(fill="x")
-            lbl.bind("<Enter>", lambda e, w=lbl: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a")))
-            lbl.bind("<Leave>", lambda e, w=lbl, f=fg_color: w.config(bg="#1a1a20", fg=f))
+            if ic_n:
+                lbl.bind("<Enter>", lambda e, w=lbl, ih=ic_h: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a", image=ih)))
+                lbl.bind("<Leave>", lambda e, w=lbl, f=fg_color, in_=ic_n: w.config(bg="#1a1a20", fg=f, image=in_))
+            else:
+                lbl.bind("<Enter>", lambda e, w=lbl: (self._cancel_popup_close(), self._close_sub_popup(), w.config(bg="#2d2d38", fg="#e8c95a")))
+                lbl.bind("<Leave>", lambda e, w=lbl, f=fg_color: w.config(bg="#1a1a20", fg=f))
             lbl.bind("<Button-1>", lambda e, fn=callback: _run_action(fn))
             return lbl
 
         if self._on_open_dashboard:
-            _add_item("Dashboard", self._on_open_dashboard, fg_color="#ffe066")
+            _add_item("Dashboard", self._on_open_dashboard, fg_color="#ffe066", icon_kind="bars")
             tk.Frame(inner, bg="#2c2c38", height=1).pack(fill="x", padx=6, pady=3)
-        _add_item("⚙ Configurações", self._on_open_settings)
-        _add_item("⇄ Alternar para Modo Padrão", self._on_switch_to_classic)
-        _add_item("↺ Canto Superior Direito", self.reset_position_top_right)
-        _add_item("🏆 Zerar Recorde deste Personagem", self.reset_current_record)
+        _add_item("Configurações", self._on_open_settings, icon_kind="gear")
+        _add_item("Alternar para Modo Padrão", self._on_switch_to_classic, icon_kind="swap")
+        _add_item("Canto Superior Direito", self.reset_position_top_right, icon_kind="reset_pos")
+        _add_item("Zerar Recorde deste Personagem", self.reset_current_record, icon_kind="trophy")
         tk.Frame(inner, bg="#2c2c38", height=1).pack(fill="x", padx=6, pady=3)
-        _add_item("✕ Fechar", self._on_quit, fg_color="#f08080")
+        _add_item("Fechar", self._on_quit, fg_color="#f08080", icon_kind="close")
 
         pop.bind("<Escape>", lambda e: self._close_context_popup())
         pop.bind("<FocusOut>", lambda e: self._schedule_popup_focus_check())

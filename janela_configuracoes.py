@@ -2076,7 +2076,7 @@ def open_settings_window(app, app_version: str, class_map: dict, special_summon_
         opacity_val_lbl.config(text=f"{int(val)}%")
         app._on_opacity_change(val)
 
-    opacity_slider = GoldenSlider(cls_card, app.opacity_var, command=_on_opacity_slider, width=inner_sl_w, bg_parent=BG_WELL, min_val=10, max_val=100, step=1)
+    opacity_slider = GoldenSlider(cls_card, app.opacity_var, command=_on_opacity_slider, width=inner_sl_w, bg_parent=BG_WELL, min_val=0, max_val=100, step=1)
     opacity_slider.pack(anchor="w", pady=(5, 10))
 
     tk.Frame(cls_card, bg=DIVIDER, height=1).pack(fill="x", pady=(2, 12))
