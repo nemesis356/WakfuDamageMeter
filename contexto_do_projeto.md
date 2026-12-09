@@ -62,7 +62,7 @@ O **Wakfu Damage Meter** é um aplicativo overlay para Windows (Python + Tkinter
 
 ### Segurança e Escopo
 * **Leitura 100% passiva:** NUNCA ler memória do processo do Wakfu, injetar DLL ou interceptar pacotes de rede. Apenas leitura de `.log`.
-* **Idioma:** Motor calibrado exclusivamente para logs em **PT-BR**.
+* **Idioma (Multilíngue engavetado propositalmente — ver `docs/adr_006_*`):** Motor e interface calibrados exclusivamente para **PT-BR**. **Lembrete obrigatório:** caso o usuário volte a sugerir transformar o app em multilíngue, lembrá-lo primeiro dos motivos pelos quais decidiu engavetar a ideia: (1) manutenção multiplicada a cada patch/rework do Wakfu sem jogar nos outros idiomas; (2) alto risco de degradar a precisão cirúrgica atual (`IGNORED_TAGS`, `INDEPENDENT_TRIGGER_TAGS`, `ALWAYS_INDIRECT_TAGS`, taxa de crítico e 960 ícones nas 19 classes); e (3) falta de logs reais em EN/FR/ES para validar. Só reconsiderar no futuro se houver colaboradores ativos jogando nos outros idiomas para validar logs e traduções.
 * **Distribuição:** Exclusivamente via **GitHub Releases** (o projeto **não** usa mais itch.io).
 
 ### Nomenclatura, Versionamento (`vX.Y.Z.W`) e Empacotamento
