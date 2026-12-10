@@ -243,7 +243,39 @@ def test_fight_state(wdm):
         f"BUG-012: cura/armadura direta deixou de contar: {s_cc2['casts_total']}"
     )
 
-    print("[PASS] 4. Motor FightState + regressões BUG-001..004 e BUG-012 OK")
+    # Regressão BUG-017: feitiço em área de outro aliado (ex.: Laguna da Beléfone) que aplica estado
+    # em Bomba do Ladino / Dublê do Sram / Duplo do Zobal NÃO pode roubar current_caster nem o dano
+    fs_lag = wdm.FightState()
+    fs_lag.process_line("INFO - CREATION DU COMBAT", suppress_callbacks=True)
+    fs_lag.process_line("INFO [_FL_] fightId=559 HeroBel breed : 20 [410] isControlledByAI=false", suppress_callbacks=True)
+    fs_lag.process_line("INFO [_FL_] fightId=559 HeroRoub breed : 13 [411] isControlledByAI=false", suppress_callbacks=True)
+    fs_lag.process_line("INFO [_FL_] fightId=559 HeroSram breed : 4 [412] isControlledByAI=false", suppress_callbacks=True)
+    fs_lag.process_line("INFO [_FL_] fightId=559 BossLag breed : 999 [904] isControlledByAI=true", suppress_callbacks=True)
+    fs_lag.process_line("[Registro de Lutas] HeroBel lança Laguna. (Crítico)", suppress_callbacks=True)
+    fs_lag.process_line("[Registro de Lutas] HeroBel: +0 PV (Água)", suppress_callbacks=True)
+    fs_lag.process_line("[Registro de Lutas] HeroBel: Laguna (Nív. 1)", suppress_callbacks=True)
+    fs_lag.process_line("[Registro de Lutas] Bomba Ofuscante: +0 PV (Água)", suppress_callbacks=True)
+    fs_lag.process_line("[Registro de Lutas] Bomba Ofuscante: Laguna (Nív. 1)", suppress_callbacks=True)
+    fs_lag.process_line("[Registro de Lutas] Dublê: Laguna (Nív. 1)", suppress_callbacks=True)
+    fs_lag.process_line("[Registro de Lutas] BossLag: -2.964 PV  (Água)", suppress_callbacks=True)
+    s_lag = fs_lag.snapshot()
+    assert sum(s_lag["damage"].get("HeroBel", {}).values()) == 2964, (
+        f"BUG-017: dano de Laguna deveria ir para Beléfone: {s_lag['damage']}"
+    )
+    assert sum(s_lag["damage"].get("HeroRoub", {}).values()) == 0, (
+        f"BUG-017: Ladino não deve receber dano de Laguna: {s_lag['damage']}"
+    )
+    assert sum(s_lag["damage"].get("HeroSram", {}).values()) == 0, (
+        f"BUG-017: Sram não deve receber dano de Laguna: {s_lag['damage']}"
+    )
+    assert s_lag["origin_damage"]["HeroBel"]["direto"] == 2964 and s_lag["origin_damage"]["HeroBel"]["invocacoes"] == 0, (
+        f"BUG-017: origem de Laguna deve ser direto da Beléfone: {s_lag['origin_damage']}"
+    )
+    assert s_lag["summon_owner"].get("Bomba Ofuscante") == "HeroRoub", (
+        f"BUG-017: Bomba Ofuscante deve continuar vinculada ao Ladino: {s_lag['summon_owner']}"
+    )
+
+    print("[PASS] 4. Motor FightState + regressões BUG-001..004, BUG-012 e BUG-017 OK")
 
 
 def test_modo_foco(wdm):

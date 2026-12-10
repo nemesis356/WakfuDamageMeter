@@ -1725,44 +1725,34 @@ class FightState:
                         self.pending_ignored_untagged_dots[target_name].append(effect)
                     return
 
-                if effect in ROUBLARD_BOMBS or target_name in ROUBLARD_BOMBS:
-                    roub = self._find_class_owner("13")
-                    if roub:
-                        if target_name in ROUBLARD_BOMBS:
-                            self.summon_owner[target_name] = roub
-                            self.enemy_entities.discard(target_name)
-                            self.current_caster = roub
-                        self._safe_assign_tag(effect, roub)
-                    return
-
-                if effect in SRAM_DOUBLES or target_name in SRAM_DOUBLES:
-                    sram = self._find_class_owner("4")
-                    if sram:
-                        if target_name in SRAM_DOUBLES:
-                            self.summon_owner[target_name] = sram
-                            self.enemy_entities.discard(target_name)
-                            self.current_caster = sram
-                        self._safe_assign_tag(effect, sram)
-                    return
-
-                if effect in ZOBAL_CLONES or target_name in ZOBAL_CLONES:
-                    zob = self._find_class_owner("14")
-                    if zob:
-                        if target_name in ZOBAL_CLONES:
-                            self.summon_owner[target_name] = zob
-                            self.enemy_entities.discard(target_name)
-                            self.current_caster = zob
-                        self._safe_assign_tag(effect, zob)
-                    return
+                for special_set, breed_id in (
+                    (ROUBLARD_BOMBS, "13"),
+                    (SRAM_DOUBLES, "4"),
+                    (ZOBAL_CLONES, "14"),
+                ):
+                    if effect in special_set or target_name in special_set:
+                        cls_owner = self._find_class_owner(breed_id)
+                        if cls_owner:
+                            if target_name in special_set:
+                                self.summon_owner[target_name] = cls_owner
+                                self.enemy_entities.discard(target_name)
+                                # Nunca roubar current_caster quando outro aliado está lançando um feitiço em área
+                                # que apenas aplicou um estado na bomba/dublê/clone (ex.: Laguna da Beléfone).
+                                if not self.current_caster or not self._is_player_entity(self.current_caster):
+                                    self.current_caster = cls_owner
+                            if effect in special_set:
+                                self._safe_assign_tag(effect, cls_owner)
+                                return
+                        break
 
                 target_ally_owner = self.summon_owner.get(target_name) or (
                     target_name if self._is_player_entity(target_name) else None
                 )
                 existing_tag_owner = self.tag_owner.get(effect)
-                if target_ally_owner and target_name == self.last_damaged_ally:
-                    base_caster = target_ally_owner
-                elif self.current_caster and self._is_player_entity(self.current_caster):
+                if self.current_caster and self._is_player_entity(self.current_caster):
                     base_caster = self.current_caster
+                elif target_ally_owner and target_name == self.last_damaged_ally:
+                    base_caster = target_ally_owner
                 elif target_ally_owner:
                     base_caster = target_ally_owner
                 elif self.current_caster:
